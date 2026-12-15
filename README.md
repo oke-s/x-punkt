@@ -1,6 +1,6 @@
 # X-Punkt
 
-Ranglisten für dich und deine Freunde. Jeder kann Kategorien anlegen (z. B. „Bier“) und jedem, auch sich selbst, **Bier-Punkte** geben, positiv oder negativ. Pro Kategorie gibt es eine Rangliste und einen Verlauf.
+Ranglisten für dich und deine Freunde. Jeder kann Kategorien anlegen (z. B. „Bier“) und anderen **Bier-Punkte** geben, positiv oder negativ. Eine Vergabe zählt erst, wenn sie jemand Unbeteiligtes bestätigt hat. Pro Kategorie gibt es eine Rangliste und einen Verlauf.
 
 - **Frontend:** statische Web-App (PWA) in `app/`, kostenlos auf GitHub Pages
 - **Backend:** ein Google Sheet von dir plus ein kleines Apps Script (`backend/`), das Login und Schreibzugriffe prüft. Das Sheet selbst bleibt privat.
@@ -45,9 +45,20 @@ Ranglisten für dich und deine Freunde. Jeder kann Kategorien anlegen (z. B. „
 | Person umbenennen | Besser nicht: Punkte hängen am Namen. Falls doch, den Namen auch in **Punkte** (`from_user`/`to_user`) ersetzen |
 | Person überall abmelden | Zelle `token` leeren |
 | Punkte korrigieren | Zeile in **Punkte** löschen oder `amount` ändern |
+| Vergabe von Hand bestätigen/verwerfen | In **Punkte** die Spalte `status` auf `bestätigt` bzw. `abgelehnt` setzen (leer = bestätigt, `offen` = wartet) |
 | Kategorie umbenennen/löschen | Zeile in **Kategorien** ändern bzw. löschen (Punkte der Kategorie dann ebenfalls löschen) |
 
 **Wichtig:** Nach Änderungen am *Skript* musst du unter **Bereitstellen → Bereitstellungen verwalten → Bearbeiten → Version: Neue Version** neu bereitstellen, sonst läuft die alte Version weiter. Änderungen an den *Daten* im Sheet wirken sofort.
+
+## Update: Bestätigungspflicht (bestehende Installation)
+
+Bisher vergebene Punkte bleiben unverändert und zählen weiter. Einmalig:
+
+1. Im Apps-Script-Editor die Dateien `logic.js`, `sheetStore.js` und `Code.js` durch die neuen Versionen aus `backend/` ersetzen und speichern.
+2. Oben die Funktion **setupSheets** auswählen und **Ausführen**. Sie hängt im Blatt **Punkte** die Spalten `status`, `decided_by` und `decided_at` an, ohne vorhandene Zeilen zu ändern.
+3. **Bereitstellen → Bereitstellungen verwalten → Bearbeiten → Version: Neue Version → Bereitstellen.** Die URL bleibt gleich.
+
+Bis Schritt 3 erledigt ist, meldet die neue App beim Bestätigen einen Fehler, weil das alte Skript die Aktion nicht kennt.
 
 ## Entwicklung
 
@@ -63,5 +74,9 @@ Der Dev-Server nutzt dieselbe Logik wie das Apps Script, aber mit In-Memory-Date
 ## Regeln
 
 - Punkte: ganze Zahl ungleich 0, höchstens ±1000 pro Vergabe; Grund optional, bis 140 Zeichen
+- Keine Punkte an sich selbst
+- Jede Vergabe ist zuerst **offen** und zählt erst, wenn jemand bestätigt, der weder vergeben noch bekommen hat; die erste Entscheidung (bestätigen oder ablehnen) gilt
+- Wer vergeben hat, kann eine offene Vergabe zurückziehen
+- Vergaben von vor der Bestätigungspflicht (leerer `status`) gelten als bestätigt
 - Kategorienamen: 1–40 Zeichen; Groß-/Kleinschreibung zählt bei Duplikaten nicht; aus „Bier-Punkt“ wird „Bier“
 - Nutzernamen beim Login: Groß-/Kleinschreibung egal

@@ -1,7 +1,7 @@
 import { call, login, logout, isLoggedIn, currentUser, ApiError } from './api.js';
 import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial } from './format.js';
 import { readCache, writeCache, loadWithCache } from './cache.js';
-import { applyPending } from './optimistic.js';
+import { applyPending, openFromPoint } from './optimistic.js';
 
 const view = document.getElementById('view');
 const topbar = document.getElementById('topbar');
@@ -121,6 +121,7 @@ async function renderHome() {
               (c) => `<li><a class="item" href="#/k/${encodeURIComponent(c.id)}">
                 <span class="tile">${escapeHtml(initial(c.name))}</span>
                 <span class="main">${escapeHtml(c.label)}</span>
+                ${c.openForMe ? `<span class="badge">${c.openForMe} offen</span>` : ''}
                 <span class="chev">›</span></a></li>`
             )
             .join('')}</ul>`
@@ -213,8 +214,11 @@ function showFlash() {
 
 function historyItem(h, label, me) {
   const amtClass = h.amount > 0 ? 'pos' : 'neg';
-  const sub = h.reason ? escapeHtml(h.reason) : `${escapeHtml(h.from)} hat ${escapeHtml(label)} vergeben`;
-  return `<li class="${h.pending ? 'pending' : ''}">
+  const parts = [];
+  if (h.reason) parts.push(escapeHtml(h.reason));
+  if (h.approved_by) parts.push(`bestätigt von ${escapeHtml(h.approved_by)}`);
+  const sub = parts.length ? parts.join(' · ') : `${escapeHtml(h.from)} hat ${escapeHtml(label)} vergeben`;
+  return `<li>
     <span class="avatar ${h.to === me ? 'me' : ''}">${escapeHtml(initial(h.to))}</span>
     <div class="main">
       <div class="who">${escapeHtml(h.from)} → ${escapeHtml(h.to)}</div>
@@ -222,12 +226,31 @@ function historyItem(h, label, me) {
     </div>
     <div class="side">
       <div class="amt ${amtClass}">${formatAmount(h.amount)}</div>
-      ${
-        h.pending
-          ? '<time>wird gespeichert …</time>'
-          : `<time datetime="${escapeHtml(h.created_at)}">${escapeHtml(formatTime(h.created_at))}</time>`
-      }
+      <time datetime="${escapeHtml(h.created_at)}">${escapeHtml(formatTime(h.created_at))}</time>
     </div></li>`;
+}
+
+function openItem(o, me) {
+  const amtClass = o.amount > 0 ? 'pos' : 'neg';
+  let actions = '';
+  if (o.saving) actions = '<span class="muted">wird gesendet …</span>';
+  else if (o.canDecide)
+    actions = `<button class="btn secondary small" data-decide="reject" data-id="${escapeHtml(o.id)}">Ablehnen</button>
+      <button class="btn small" data-decide="approve" data-id="${escapeHtml(o.id)}">Bestätigen</button>`;
+  else if (o.canWithdraw)
+    actions = `<span class="muted">wartet auf Bestätigung</span>
+      <button class="btn secondary small" data-withdraw data-id="${escapeHtml(o.id)}">Zurückziehen</button>`;
+  else actions = '<span class="muted">wartet auf Bestätigung durch andere</span>';
+  return `<li class="open-item ${o.saving ? 'pending' : ''}">
+    <div class="open-top">
+      <span class="avatar ${o.to === me ? 'me' : ''}">${escapeHtml(initial(o.to))}</span>
+      <div class="main">
+        <div class="who">${escapeHtml(o.from)} → ${escapeHtml(o.to)}</div>
+        ${o.reason ? `<div class="why">${escapeHtml(o.reason)}</div>` : ''}
+      </div>
+      <div class="side"><div class="amt ${amtClass}">${formatAmount(o.amount)}</div></div>
+    </div>
+    <div class="open-actions">${actions}</div></li>`;
 }
 
 function drawCategory() {
@@ -236,10 +259,16 @@ function drawCategory() {
   const me = currentUser();
   const data = applyPending(shown.data, pendingByCat.get(shown.categoryId) || []);
   const { category, ranking, history } = data;
+  const open = data.open || [];
   const mine = ranking.find((r) => r.username === me);
   const groups = groupByDay(history);
   body.innerHTML = `
     <div class="hero"><span class="tile big">${escapeHtml(initial(category.name))}</span><h1>${escapeHtml(category.label)}</h1></div>
+    ${
+      open.length
+        ? `<h2>Wartet auf Bestätigung</h2><ul class="history">${open.map((o) => openItem(o, me)).join('')}</ul>`
+        : ''
+    }
     <div class="stats">
       <div class="card stat"><span>Deine ${escapeHtml(category.label)}e</span><b>${String(mine ? mine.points : 0).replace("-", "−")}</b></div>
       <div class="card stat"><span>Dein Platz</span><b>${mine ? `${mine.rank}.` : '–'} <small class="muted" style="font-size:.9rem">von ${ranking.length}</small></b></div>
@@ -269,6 +298,33 @@ function drawCategory() {
     }
     <button class="fab" id="give" ${usersCache ? '' : 'disabled'}>＋ ${escapeHtml(category.label)} vergeben</button>`;
   document.getElementById('give').addEventListener('click', () => openGiveDialog(category));
+  body.querySelectorAll('[data-decide]').forEach((b) =>
+    b.addEventListener('click', () => resolveOpen(b, 'decidePoint', { id: b.dataset.id, decision: b.dataset.decide }))
+  );
+  body.querySelectorAll('[data-withdraw]').forEach((b) =>
+    b.addEventListener('click', () => resolveOpen(b, 'withdrawPoint', { id: b.dataset.id }))
+  );
+}
+
+// Bestätigen, Ablehnen, Zurückziehen: auf das Backend warten, dann neu laden.
+async function resolveOpen(button, action, params) {
+  const categoryId = shown && shown.categoryId;
+  button.closest('.open-actions').querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  button.textContent = '…';
+  try {
+    await call(action, params);
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'unauthorized') return;
+    flash = errText(err);
+  }
+  // Eintrag aus dem gespeicherten Stand nehmen, damit er nicht kurz wieder auftaucht.
+  const key = `cat:${categoryId}`;
+  const cached = readCache(store, key);
+  if (cached && cached.open) {
+    writeCache(store, key, { ...cached, open: cached.open.filter((o) => o.id !== params.id) });
+  }
+  if (shown && shown.categoryId === categoryId) renderCategory(categoryId);
+  else showFlash();
 }
 
 function loadUsers() {
@@ -286,13 +342,15 @@ function loadUsers() {
 }
 
 function openGiveDialog(category) {
+  const me = currentUser();
+  const others = usersCache.filter((u) => u.trim().toLowerCase() !== String(me).trim().toLowerCase());
   const last = localStorage.getItem('xp_last_to');
-  const preselect = usersCache.includes(last) ? last : usersCache[0];
+  const preselect = others.includes(last) ? last : others[0];
   const sheet = openSheet(`
     <form id="give-form" class="stack">
       <h2>${escapeHtml(category.label)} vergeben</h2>
       <div><label>An wen?</label>
-        <div class="chips">${usersCache
+        <div class="chips">${others
           .map(
             (u) => `<label class="chip"><input type="radio" name="to" value="${escapeHtml(u)}" ${u === preselect ? 'checked' : ''}>${escapeHtml(u)}</label>`
           )
@@ -310,6 +368,7 @@ function openGiveDialog(category) {
           <button type="button" data-set="10">+10</button>
         </div></div>
       <div><label for="g-reason">Wofür? (optional)</label><input id="g-reason" name="reason" maxlength="140" placeholder="z. B. Runde geschmissen"></div>
+      <p class="muted" style="margin:0 4px">Zählt, sobald jemand Unbeteiligtes bestätigt.</p>
       <p class="error" id="g-error"></p>
       <button type="submit" class="btn block" id="g-save">Vergeben</button>
     </form>`);
@@ -356,10 +415,9 @@ async function savePoints(categoryId, entry) {
   pendingByCat.set(categoryId, list);
   if (shown && shown.categoryId === categoryId) drawCategory();
 
-  let saved = false;
+  let saved = null;
   try {
-    await call('addPoints', { categoryId, to: entry.to, amount: entry.amount, reason: entry.reason });
-    saved = true;
+    saved = await call('addPoints', { categoryId, to: entry.to, amount: entry.amount, reason: entry.reason });
   } catch (err) {
     if (err instanceof ApiError && err.code === 'unauthorized') return; // Logout räumt auf
     flash = `Nicht gespeichert (${formatAmount(entry.amount)} an ${entry.to}): ${errText(err)}`;
@@ -369,14 +427,10 @@ async function savePoints(categoryId, entry) {
   else pendingByCat.delete(categoryId);
 
   if (saved) {
-    // Bestätigten Eintrag in den gespeicherten Stand übernehmen, damit nichts flackert.
+    // Offenen Eintrag in den gespeicherten Stand übernehmen, damit nichts flackert.
     const key = `cat:${categoryId}`;
     const cached = readCache(store, key);
-    if (cached) {
-      const merged = applyPending(cached, [entry]);
-      merged.history = merged.history.map(({ pending, ...h }) => h);
-      writeCache(store, key, merged);
-    }
+    if (cached) writeCache(store, key, { ...cached, open: [openFromPoint(saved), ...(cached.open || [])] });
   }
   if (!shown || shown.categoryId !== categoryId) {
     showFlash(); // anderer Bildschirm: Meldung dort zeigen (oder beim nächsten Aufruf)

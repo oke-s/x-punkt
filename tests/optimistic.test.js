@@ -8,9 +8,9 @@ const base = () => ({
   ranking: [
     { rank: 1, username: 'Ben', points: 3 },
     { rank: 2, username: 'Anna', points: 0 },
-    { rank: 2, username: 'Carla', points: 0 },
   ],
-  history: [{ from: 'Anna', to: 'Ben', amount: 3, reason: '', created_at: '2026-12-15T10:00:00.000Z' }],
+  history: [{ from: 'Carla', to: 'Ben', amount: 3, reason: '', created_at: 't0', approved_by: 'Anna' }],
+  open: [{ id: 'p1', from: 'Ben', to: 'Anna', amount: 1, reason: '', created_at: 't1', canDecide: false, canWithdraw: false }],
 });
 
 test('applyPending with no pending returns equal data', async () => {
@@ -18,34 +18,34 @@ test('applyPending with no pending returns equal data', async () => {
   assert.deepEqual(applyPending(base(), []), base());
 });
 
-test('applyPending adds pending entries on top of history (newest first) and marks them', async () => {
+test('pending (still sending) entries go on top of the open list, newest first, ranking untouched', async () => {
   const { applyPending } = await load();
-  const p1 = { from: 'Anna', to: 'Carla', amount: 1, reason: 'a', created_at: '2026-12-15T11:00:00.000Z' };
-  const p2 = { from: 'Anna', to: 'Carla', amount: 2, reason: 'b', created_at: '2026-12-15T11:01:00.000Z' };
+  const p1 = { from: 'Anna', to: 'Carla', amount: 1, reason: 'a', created_at: 't2' };
+  const p2 = { from: 'Anna', to: 'Ben', amount: 2, reason: 'b', created_at: 't3' };
   const out = applyPending(base(), [p1, p2]);
-  assert.equal(out.history.length, 3);
-  assert.deepEqual(out.history[0], { ...p2, pending: true });
-  assert.deepEqual(out.history[1], { ...p1, pending: true });
-  assert.equal(out.history[2].pending, undefined);
-});
-
-test('applyPending updates points, re-sorts and re-ranks like the backend', async () => {
-  const { applyPending } = await load();
-  const out = applyPending(base(), [
-    { from: 'Anna', to: 'Carla', amount: 5, reason: '', created_at: 'x' },
-    { from: 'Anna', to: 'Anna', amount: 3, reason: '', created_at: 'y' },
+  assert.deepEqual(out.open.slice(0, 2), [
+    { ...p2, saving: true, canDecide: false, canWithdraw: false },
+    { ...p1, saving: true, canDecide: false, canWithdraw: false },
   ]);
-  assert.deepEqual(out.ranking, [
-    { rank: 1, username: 'Carla', points: 5 },
-    { rank: 2, username: 'Anna', points: 3 },
-    { rank: 2, username: 'Ben', points: 3 },
-  ]);
-});
-
-test('applyPending ignores unknown recipients in the ranking and does not mutate input', async () => {
-  const { applyPending } = await load();
-  const input = base();
-  const out = applyPending(input, [{ from: 'Anna', to: 'Zoe', amount: 1, reason: '', created_at: 'x' }]);
+  assert.deepEqual(out.open[2], base().open[0]);
   assert.deepEqual(out.ranking, base().ranking);
-  assert.deepEqual(input, base());
+  assert.deepEqual(out.history, base().history);
+});
+
+test('applyPending works with cached data from before open existed and does not mutate input', async () => {
+  const { applyPending } = await load();
+  const old = base();
+  delete old.open;
+  const copy = JSON.parse(JSON.stringify(old));
+  const out = applyPending(old, [{ from: 'Anna', to: 'Ben', amount: 1, reason: '', created_at: 'x' }]);
+  assert.equal(out.open.length, 1);
+  assert.deepEqual(old, copy);
+});
+
+test('openFromPoint maps a server point row to an open entry for its giver', async () => {
+  const { openFromPoint } = await load();
+  assert.deepEqual(
+    openFromPoint({ id: 'p9', category_id: 'c1', from_user: 'Anna', to_user: 'Ben', amount: -2, reason: 'r', created_at: 't', status: 'offen' }),
+    { id: 'p9', from: 'Anna', to: 'Ben', amount: -2, reason: 'r', created_at: 't', canDecide: false, canWithdraw: true }
+  );
 });

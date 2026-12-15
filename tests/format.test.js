@@ -89,3 +89,10 @@ test('initial: first letter uppercased, escaped-safe input, fallback ?', async (
   assert.equal(initial(''), '?');
   assert.equal(initial('😀 Spaß'), '😀');
 });
+
+test('errorMessage knows the approval error codes', async () => {
+  const { errorMessage } = await load();
+  assert.equal(errorMessage('self_points'), 'Du kannst dir nicht selbst Punkte geben.');
+  assert.equal(errorMessage('not_allowed'), 'Das darfst du hier nicht.');
+  assert.equal(errorMessage('already_decided'), 'Darüber wurde schon entschieden.');
+});

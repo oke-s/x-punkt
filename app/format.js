@@ -76,6 +76,9 @@ const MESSAGES = {
   unknown_action: 'Das Backend kennt diese Aktion nicht (veraltete Version?).',
   server_error: 'Serverfehler – bitte später nochmal versuchen.',
   network: 'Keine Verbindung zum Server.',
+  self_points: 'Du kannst dir nicht selbst Punkte geben.',
+  not_allowed: 'Das darfst du hier nicht.',
+  already_decided: 'Darüber wurde schon entschieden.',
 };
 
 export function errorMessage(code) {
