@@ -1,0 +1,54 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const load = () => import('../app/format.js');
+
+test('escapeHtml escapes & < > " \'', async () => {
+  const { escapeHtml } = await load();
+  assert.equal(escapeHtml(`a&b<c>d"e'f`), 'a&amp;b&lt;c&gt;d&quot;e&#39;f');
+  assert.equal(escapeHtml(null), '');
+  assert.equal(escapeHtml(5), '5');
+});
+
+test('formatAmount', async () => {
+  const { formatAmount } = await load();
+  assert.equal(formatAmount(3), '+3');
+  assert.equal(formatAmount(-2), '−2');
+});
+
+test('formatHistoryLine escapes user content', async () => {
+  const { formatHistoryLine } = await load();
+  const html = formatHistoryLine({ from: '<img src=x onerror=alert(1)>', to: 'Ben', amount: 3, reason: '<b>' }, 'Bier-Punkt');
+  assert.ok(!html.includes('<img'));
+  assert.ok(!html.includes('– <b>'));
+  assert.ok(html.includes('&lt;img'));
+  assert.ok(html.includes('&lt;b&gt;'));
+});
+
+test('formatHistoryLine layout', async () => {
+  const { formatHistoryLine } = await load();
+  assert.equal(formatHistoryLine({ from: 'Anna', to: 'Ben', amount: 3, reason: '' }, 'Bier-Punkt'), 'Anna → Ben: <b>+3 Bier-Punkt</b>');
+  assert.equal(
+    formatHistoryLine({ from: 'Anna', to: 'Ben', amount: -1, reason: 'Runde' }, 'Bier-Punkt'),
+    'Anna → Ben: <b>−1 Bier-Punkt</b> – Runde'
+  );
+});
+
+test('formatRelativeDate', async () => {
+  const { formatRelativeDate } = await load();
+  const now = '2026-12-15T12:00:00.000Z';
+  assert.equal(formatRelativeDate('2026-12-15T11:59:30.000Z', now), 'gerade eben');
+  assert.equal(formatRelativeDate('2026-12-15T11:55:00.000Z', now), 'vor 5 Min.');
+  assert.equal(formatRelativeDate('2026-12-15T09:00:00.000Z', now), 'vor 3 Std.');
+  assert.equal(formatRelativeDate('2026-12-14T09:00:00.000Z', now), 'gestern');
+  assert.equal(formatRelativeDate('2026-12-01T09:00:00.000Z', now), '01.12.2026');
+});
+
+test('errorMessage covers all codes', async () => {
+  const { errorMessage } = await load();
+  for (const code of ['bad_login', 'unauthorized', 'invalid_input', 'duplicate', 'not_found', 'unknown_action', 'server_error', 'network']) {
+    const msg = errorMessage(code);
+    assert.ok(msg && msg !== code, code);
+  }
+  assert.ok(errorMessage('irgendwas'));
+});
