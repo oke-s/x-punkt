@@ -1,0 +1,82 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createSheetStore } = require('../backend/sheetStore.js');
+const { handleRequest } = require('../backend/logic.js');
+const { createFakeSpreadsheet } = require('./fakeSpreadsheet.js');
+const { makeDeps } = require('./helpers.js');
+
+function emptySheets() {
+  return {
+    Nutzer: [['token', 'username', 'hash', 'salt', 'password']],
+    Kategorien: [['id', 'name', 'created_by', 'created_at']],
+    Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at']],
+  };
+}
+
+test('reads users by header name', () => {
+  const sheets = emptySheets();
+  sheets.Nutzer.push(['t1', ' Anna ', 'h', 's', '']);
+  const store = createSheetStore(createFakeSpreadsheet(sheets));
+  assert.deepEqual(store.getUsers(), [{ username: 'Anna', password: '', salt: 's', hash: 'h', token: 't1' }]);
+});
+
+test('updateUser writes the right cells', () => {
+  const sheets = emptySheets();
+  sheets.Nutzer.push(['', 'Ben', '', '', 'x']);
+  sheets.Nutzer.push(['', 'Anna', '', '', 'geheim']);
+  const ss = createFakeSpreadsheet(sheets);
+  createSheetStore(ss).updateUser('Anna', { password: '', token: 't1' });
+  assert.deepEqual(ss.data.Nutzer[2], ['t1', 'Anna', '', '', '']);
+  assert.deepEqual(ss.data.Nutzer[1], ['', 'Ben', '', '', 'x']);
+});
+
+test('addPoint appends in header order and amount is a number', () => {
+  const sheets = emptySheets();
+  sheets.Punkte.push(['p0', 'c1', 'Anna', 'Ben', '3', 'alt', '2026-01-01T00:00:00.000Z']);
+  const ss = createFakeSpreadsheet(sheets);
+  const store = createSheetStore(ss);
+  store.addPoint({ id: 'p1', category_id: 'c1', from_user: 'Anna', to_user: 'Ben', amount: -2, reason: 'r', created_at: '2026-12-15T12:00:00.000Z' });
+  assert.deepEqual(ss.data.Punkte[2], ['p1', 'c1', 'Anna', 'Ben', -2, 'r', '2026-12-15T12:00:00.000Z']);
+  assert.deepEqual(store.getPoints().map((p) => p.amount), [3, -2]);
+});
+
+test('skips empty rows', () => {
+  const sheets = emptySheets();
+  sheets.Nutzer.push(['', '', '', '', '']);
+  sheets.Nutzer.push(['', 'Anna', '', '', 'pw']);
+  sheets.Kategorien.push(['', '', '', '']);
+  const store = createSheetStore(createFakeSpreadsheet(sheets));
+  assert.equal(store.getUsers().length, 1);
+  assert.equal(store.getCategories().length, 0);
+});
+
+test('Date cells become ISO strings and numbers become strings', () => {
+  const sheets = emptySheets();
+  sheets.Kategorien.push([42, 'Bier', 'Anna', new Date('2026-12-15T12:00:00.000Z')]);
+  sheets.Nutzer.push(['', 'Anna', '', '', 1234]);
+  const store = createSheetStore(createFakeSpreadsheet(sheets));
+  assert.deepEqual(store.getCategories(), [{ id: '42', name: 'Bier', created_by: 'Anna', created_at: '2026-12-15T12:00:00.000Z' }]);
+  assert.equal(store.getUsers()[0].password, '1234');
+});
+
+test('missing sheet throws a clear error', () => {
+  const store = createSheetStore(createFakeSpreadsheet({}));
+  assert.throws(() => store.getUsers(), /Nutzer/);
+});
+
+test('end to end via handleRequest', () => {
+  const sheets = emptySheets();
+  sheets.Nutzer.push(['', 'Anna', '', '', 'geheim']);
+  const ss = createFakeSpreadsheet(sheets);
+  const store = createSheetStore(ss);
+  const deps = makeDeps();
+  const login = handleRequest({ action: 'login', username: 'anna', password: 'geheim' }, store, deps);
+  assert.equal(login.ok, true);
+  assert.equal(ss.data.Nutzer[1][4], '');
+  assert.equal(ss.data.Nutzer[1][0], login.data.token);
+  const cat = handleRequest({ action: 'createCategory', token: login.data.token, name: 'Bier' }, store, deps);
+  assert.equal(cat.ok, true);
+  assert.deepEqual(ss.data.Kategorien[1], [cat.data.id, 'Bier', 'Anna', '2026-12-15T12:00:00.000Z']);
+  const again = handleRequest({ action: 'login', username: 'Anna', password: 'geheim' }, store, deps);
+  assert.equal(again.data.token, login.data.token);
+});

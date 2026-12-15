@@ -1,0 +1,55 @@
+// Apps-Script-Einstieg. Wird als Web-App veröffentlicht ("Ausführen als: Ich", "Zugriff: Jeder").
+// Nutzt handleRequest (logic.js) und createSheetStore/SHEET_COLUMNS (sheetStore.js) aus dem globalen Scope.
+
+function doPost(e) {
+  let result;
+  let body = null;
+  try {
+    body = JSON.parse((e && e.postData && e.postData.contents) || '');
+  } catch (err) {
+    result = { ok: false, error: 'invalid_input' };
+  }
+  if (!result) {
+    result = handleRequest(body, createSheetStore(SpreadsheetApp.getActiveSpreadsheet()), appsScriptDeps());
+  }
+  return ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doGet() {
+  return ContentService.createTextOutput(JSON.stringify({ ok: true, data: 'X-Punkt läuft' })).setMimeType(
+    ContentService.MimeType.JSON
+  );
+}
+
+function appsScriptDeps() {
+  return {
+    sha256Hex(s) {
+      const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8);
+      return bytes.map((b) => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
+    },
+    uuid: () => Utilities.getUuid(),
+    now: () => new Date().toISOString(),
+    withLock(fn) {
+      const lock = LockService.getScriptLock();
+      lock.waitLock(10000);
+      try {
+        return fn();
+      } finally {
+        lock.releaseLock();
+      }
+    },
+  };
+}
+
+// Einmal im Editor ausführen: legt fehlende Tabellenblätter mit Kopfzeilen an.
+function setupSheets() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  Object.keys(SHEET_COLUMNS).forEach((name) => {
+    let sheet = ss.getSheetByName(name);
+    if (!sheet) sheet = ss.insertSheet(name);
+    if (sheet.getLastRow() === 0) sheet.appendRow(SHEET_COLUMNS[name]);
+    sheet.setFrozenRows(1);
+    // Als Text formatieren, damit z. B. Passwort "0123" nicht zur Zahl 123 wird.
+    sheet.getRange(1, 1, sheet.getMaxRows(), SHEET_COLUMNS[name].length).setNumberFormat('@');
+  });
+}
