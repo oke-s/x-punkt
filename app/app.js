@@ -17,12 +17,31 @@ function errText(err) {
   return errorMessage(err instanceof ApiError ? err.code : 'server_error');
 }
 
-function setStatus(text) {
-  const el = document.getElementById('status');
-  if (!el) return;
-  el.textContent = text;
-  el.hidden = !text;
+// Kleiner Hinweis unten (blockiert nichts): „aktualisiere …“ bis fertig, Warnungen verschwinden nach 4 s.
+let toastTimer = 0;
+function setStatus(text, kind = 'busy') {
+  const el = document.getElementById('toast');
+  clearTimeout(toastTimer);
+  if (text) {
+    el.textContent = text;
+    el.className = `toast show ${kind}`;
+    if (kind === 'warn') toastTimer = setTimeout(() => setStatus(''), 4000);
+  } else {
+    el.classList.remove('show');
+  }
 }
+
+// ---------- Skeletons (Platzhalter beim ersten Laden) ----------
+
+const SKEL_ITEM = '<li><div class="item skel-item"><span class="tile skel"></span><span class="skel skel-line" style="width:45%"></span></div></li>';
+const SKEL_HOME = `<ul class="list" aria-busy="true" aria-label="Lade">${SKEL_ITEM.repeat(3)}</ul>`;
+const SKEL_ROW = '<li><span class="skel skel-line" style="width:1.2em"></span><span class="avatar skel"></span><span class="skel skel-line" style="flex:1;max-width:40%"></span><span class="skel skel-line" style="width:2em;margin-left:auto"></span></li>';
+const SKEL_CATEGORY = `<div aria-busy="true" aria-label="Lade">
+  <div class="hero"><span class="tile big skel"></span><div class="skel skel-line" style="width:50%;height:1.6rem;margin:14px auto 0"></div></div>
+  <div class="stats">${'<div class="card stat"><span class="skel skel-line" style="width:60%"></span><span class="skel skel-line" style="width:30%;height:1.4rem;margin-top:10px"></span></div>'.repeat(2)}</div>
+  <h2>Rangliste</h2><ol class="ranking">${SKEL_ROW.repeat(3)}</ol>
+  <h2>Verlauf</h2><ul class="history">${'<li><span class="avatar skel"></span><div class="main"><span class="skel skel-line" style="width:55%"></span><span class="skel skel-line" style="width:35%;margin-top:8px"></span></div></li>'.repeat(2)}</ul>
+</div>`;
 
 function staleErrorText(err) {
   return err instanceof ApiError && err.code === 'network'
@@ -103,8 +122,7 @@ async function renderHome() {
   view.innerHTML = `
     <h1>Kategorien</h1>
     <p id="flash"></p>
-    <p class="status" id="status" hidden></p>
-    <div id="cats"><p class="loading">Lade …</p></div>
+    <div id="cats">${SKEL_HOME}</div>
     <div class="actions-bottom"><button class="btn soft block" id="new-cat">＋ Kategorie erstellen</button></div>`;
   showFlash();
   document.getElementById('new-cat').addEventListener('click', openNewCategory);
@@ -129,7 +147,7 @@ async function renderHome() {
       setStatus(stale ? 'aktualisiere …' : '');
     },
     onError: (err, { hadCache }) => {
-      if (hadCache) setStatus(staleErrorText(err));
+      if (hadCache) setStatus(staleErrorText(err), 'warn');
       else document.getElementById('cats').innerHTML = `<p class="error">${escapeHtml(errText(err))}</p>`;
     },
   });
@@ -184,8 +202,8 @@ async function renderCategory(categoryId) {
   const id = ++renderId;
   shown = null;
   view.innerHTML = `<a class="back" href="#/">‹ Zurück</a>
-    <p id="flash"></p><p class="status" id="status" hidden></p>
-    <div id="cat-body"><p class="loading">Lade …</p></div>`;
+    <p id="flash"></p>
+    <div id="cat-body">${SKEL_CATEGORY}</div>`;
   showFlash();
   loadUsers();
   await loadWithCache({
@@ -199,7 +217,7 @@ async function renderCategory(categoryId) {
       setStatus(stale ? 'aktualisiere …' : '');
     },
     onError: (err, { hadCache }) => {
-      if (hadCache) setStatus(staleErrorText(err));
+      if (hadCache) setStatus(staleErrorText(err), 'warn');
       else document.getElementById('cat-body').innerHTML = `<p class="error">${escapeHtml(errText(err))}</p>`;
     },
   });
@@ -450,6 +468,7 @@ async function savePoints(categoryId, entry) {
 // ---------- Router ----------
 
 function route() {
+  setStatus('');
   if (!isLoggedIn()) {
     renderId++;
     return renderLogin();
