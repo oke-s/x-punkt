@@ -29,6 +29,16 @@ function appsScriptDeps() {
     },
     uuid: () => Utilities.getUuid(),
     now: () => new Date().toISOString(),
+    saveFile(name, base64) {
+      const blob = Utilities.newBlob(Utilities.base64Decode(base64), 'image/jpeg', name);
+      return proofFolder().createFile(blob).getId();
+    },
+    readFile(fileId) {
+      return Utilities.base64Encode(DriveApp.getFileById(fileId).getBlob().getBytes());
+    },
+    trashFile(fileId) {
+      DriveApp.getFileById(fileId).setTrashed(true);
+    },
     withLock(fn) {
       const lock = LockService.getScriptLock();
       lock.waitLock(10000);
@@ -43,8 +53,21 @@ function appsScriptDeps() {
   };
 }
 
-// Einmal im Editor ausführen: legt fehlende Tabellenblätter mit Kopfzeilen an.
+const PROOF_FOLDER_KEY = 'PROOF_FOLDER_ID';
+
+function proofFolder() {
+  const id = PropertiesService.getScriptProperties().getProperty(PROOF_FOLDER_KEY);
+  if (!id) throw new Error('Beweis-Ordner fehlt – setupSheets() ausführen');
+  return DriveApp.getFolderById(id);
+}
+
+// Einmal im Editor ausführen: legt fehlende Tabellenblätter mit Kopfzeilen und den
+// privaten Drive-Ordner für Beweisbilder an.
 function setupSheets() {
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty(PROOF_FOLDER_KEY)) {
+    props.setProperty(PROOF_FOLDER_KEY, DriveApp.createFolder('X-Punkt Beweise').getId());
+  }
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   Object.keys(SHEET_COLUMNS).forEach((name) => {
     let sheet = ss.getSheetByName(name);
