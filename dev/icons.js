@@ -1,62 +1,35 @@
-// Erzeugt app/icons/icon-192.png und icon-512.png: Mint-Fläche, Indigo-X mit kleinem Plus.
-// Aufruf: node dev/icons.js app/icons
+// Rendert app/icons/icon.svg mit Chrome (headless) in die PNG-Größen der App:
+//   icon-180.png  – iPhone-Homescreen (apple-touch-icon)
+//   icon-192.png, icon-512.png – Manifest (Android, Desktop)
+//   icon-maskable-512.png – Android schneidet rund/eckig zu: Zeichen verkleinert in der sicheren Zone
+// Aufruf: node dev/icons.js   (CHROME=/pfad/zu/chrome, falls Chrome woanders liegt)
 const fs = require('node:fs');
-const zlib = require('node:zlib');
+const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 
-const crcTable = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-const crc32 = (buf) => {
-  let c = 0xffffffff;
-  for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
-};
-const chunk = (type, data) => {
-  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
-  const td = Buffer.concat([Buffer.from(type), data]);
-  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
-  return Buffer.concat([len, td, crc]);
-};
+const ICONS = path.join(__dirname, '..', 'app', 'icons');
+const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-function distToSegment(px, py, ax, ay, bx, by) {
-  const dx = bx - ax, dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+const svg = fs.readFileSync(path.join(ICONS, 'icon.svg'), 'utf8');
+// Sichere Zone für maskable Icons: Kreis mit 80 % Durchmesser. Zeichen (Mitte ca. 275/256) auf 72 % verkleinern.
+const maskable = svg.replace('<g id="glyph">', '<g id="glyph" transform="translate(256 256) scale(.72) translate(-275 -256)">');
+if (maskable === svg) throw new Error('<g id="glyph"> nicht gefunden in icon.svg');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xp-icons-'));
+function render(source, size, file) {
+  const html = path.join(tmp, `${file}.html`);
+  const src = 'data:image/svg+xml;base64,' + Buffer.from(source).toString('base64');
+  fs.writeFileSync(html, `<!DOCTYPE html><html><body style="margin:0;overflow:hidden"><img src="${src}" width="${size}" height="${size}" style="display:block"></body></html>`);
+  execFileSync(CHROME, [
+    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1',
+    `--window-size=${size},${size}`, `--screenshot=${path.join(ICONS, file)}`, `file://${html}`,
+  ], { stdio: 'ignore' });
 }
 
-function render(size) {
-  const bg = [0x3f, 0xe6, 0xc5], fg = [0x1f, 0x1b, 0x66];
-  const raw = Buffer.alloc((size * 3 + 1) * size);
-  const S = 4; // Supersampling
-  for (let y = 0; y < size; y++) {
-    raw[y * (size * 3 + 1)] = 0;
-    for (let x = 0; x < size; x++) {
-      let cover = 0;
-      for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
-        const u = (x + (sx + 0.5) / S) / size, v = (y + (sy + 0.5) / S) / size;
-        const w = 0.07; // Strichbreite (halb)
-        const inX = distToSegment(u, v, 0.27, 0.27, 0.63, 0.73) < w || distToSegment(u, v, 0.63, 0.27, 0.27, 0.73) < w;
-        const inPlus = (Math.abs(u - 0.77) < 0.035 && Math.abs(v - 0.36) < 0.11) || (Math.abs(v - 0.36) < 0.035 && Math.abs(u - 0.77) < 0.11);
-        if (inX || inPlus) cover++;
-      }
-      const a = cover / (S * S);
-      const o = y * (size * 3 + 1) + 1 + x * 3;
-      for (let i = 0; i < 3; i++) raw[o + i] = Math.round(bg[i] * (1 - a) + fg[i] * a);
-    }
-  }
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
-
-const out = process.argv[2];
-fs.mkdirSync(out, { recursive: true });
-for (const s of [192, 512]) fs.writeFileSync(path.join(out, `icon-${s}.png`), render(s));
+render(svg, 180, 'icon-180.png');
+render(svg, 192, 'icon-192.png');
+render(svg, 512, 'icon-512.png');
+render(maskable, 512, 'icon-maskable-512.png');
+fs.rmSync(tmp, { recursive: true, force: true });
 console.log('ok');

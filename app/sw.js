@@ -1,6 +1,6 @@
 // Service Worker: nur für Installierbarkeit und schnelleres Laden der App-Hülle.
 // Network-first: immer die neueste Version, Cache nur als Rückfall. API-Aufrufe werden nie gecacht.
-const CACHE = 'x-punkt-v9';
+const CACHE = 'x-punkt-v10';
 const KEEP = [CACHE, 'x-punkt-proofs']; // Beweisbilder überleben Deploys
 const SHELL = [
   './',
@@ -14,8 +14,11 @@ const SHELL = [
   'proofs.js',
   'config.js',
   'manifest.webmanifest',
+  'icons/icon.svg',
+  'icons/icon-180.png',
   'icons/icon-192.png',
   'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (event) => {
