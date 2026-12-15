@@ -1,7 +1,8 @@
 import { call, login, logout, isLoggedIn, currentUser, ApiError } from './api.js';
-import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial, animal } from './format.js';
+import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial, animal, dayLabel } from './format.js';
 import { readCache, writeCache, loadWithCache } from './cache.js';
 import { applyPending, openFromPoint } from './optimistic.js';
+import { createProofCache, prepareImage, base64ToBlob } from './proofs.js';
 
 const view = document.getElementById('view');
 const topbar = document.getElementById('topbar');
@@ -12,6 +13,10 @@ let usersCache = null;
 const pendingByCat = new Map(); // categoryId -> noch nicht bestätigte Vergaben
 let shown = null; // { categoryId, data } der aktuell angezeigten Kategorie (Serverstand)
 let flash = ''; // Fehlermeldung einer gescheiterten Vergabe
+const proofCache = createProofCache({ caches: globalThis.caches, storage: localStorage });
+const MAX_PROOFS = 5;
+const UPLOAD_FAILED = 'Bild konnte nicht hochgeladen werden – du kannst es nachreichen.';
+const sameName = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
 function errText(err) {
   return errorMessage(err instanceof ApiError ? err.code : 'server_error');
@@ -230,13 +235,18 @@ function showFlash() {
   flash = '';
 }
 
+function camBadge(entry) {
+  const n = (entry.proofs || []).length;
+  return n ? `<span class="cam" aria-label="${n} Beweisbild${n === 1 ? '' : 'er'}">📷 ${n}</span>` : '';
+}
+
 function historyItem(h, label, me) {
   const amtClass = h.amount > 0 ? 'pos' : 'neg';
   const parts = [];
   if (h.reason) parts.push(escapeHtml(h.reason));
   if (h.approved_by) parts.push(`bestätigt von ${escapeHtml(h.approved_by)}`);
   const sub = parts.length ? parts.join(' · ') : `${escapeHtml(h.from)} hat ${escapeHtml(label)} vergeben`;
-  return `<li>
+  return `<li ${h.id ? `class="tappable" data-point="${escapeHtml(h.id)}"` : ''}>
     <span class="avatar ${h.to === me ? 'me' : ''}">${animal(h.to)}</span>
     <div class="main">
       <div class="who">${escapeHtml(h.from)} → ${escapeHtml(h.to)}</div>
@@ -244,6 +254,7 @@ function historyItem(h, label, me) {
     </div>
     <div class="side">
       <div class="amt ${amtClass}">${formatAmount(h.amount)}</div>
+      ${camBadge(h)}
       <time datetime="${escapeHtml(h.created_at)}">${escapeHtml(formatTime(h.created_at))}</time>
     </div></li>`;
 }
@@ -259,14 +270,15 @@ function openItem(o, me) {
     actions = `<span class="muted">wartet auf Bestätigung</span>
       <button class="btn secondary small" data-withdraw data-id="${escapeHtml(o.id)}">Zurückziehen</button>`;
   else actions = '<span class="muted">wartet auf Bestätigung durch andere</span>';
-  return `<li class="open-item ${o.saving ? 'pending' : ''}">
+  const tap = o.id && !o.saving ? ` tappable" data-point="${escapeHtml(o.id)}` : '';
+  return `<li class="open-item ${o.saving ? 'pending' : ''}${tap}">
     <div class="open-top">
       <span class="avatar ${o.to === me ? 'me' : ''}">${animal(o.to)}</span>
       <div class="main">
         <div class="who">${escapeHtml(o.from)} → ${escapeHtml(o.to)}</div>
         ${o.reason ? `<div class="why">${escapeHtml(o.reason)}</div>` : ''}
       </div>
-      <div class="side"><div class="amt ${amtClass}">${formatAmount(o.amount)}</div></div>
+      <div class="side"><div class="amt ${amtClass}">${formatAmount(o.amount)}</div>${camBadge(o)}</div>
     </div>
     <div class="open-actions">${actions}</div></li>`;
 }
@@ -321,6 +333,13 @@ function drawCategory() {
   );
   body.querySelectorAll('[data-withdraw]').forEach((b) =>
     b.addEventListener('click', () => resolveOpen(b, 'withdrawPoint', { id: b.dataset.id }))
+  );
+  body.querySelectorAll('[data-point]').forEach((li) =>
+    li.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return; // Bestätigen/Ablehnen/Zurückziehen
+      const entry = [...open, ...history].find((x) => x.id === li.dataset.point);
+      if (entry) openProofSheet(entry, shown.categoryId);
+    })
   );
 }
 
@@ -386,11 +405,34 @@ function openGiveDialog(category) {
           <button type="button" data-set="10">+10</button>
         </div></div>
       <div><label for="g-reason">Wofür? (optional)</label><input id="g-reason" name="reason" maxlength="140" placeholder="z. B. Runde geschmissen"></div>
+      <div><label>Beweisbild (optional)</label>
+        <div class="thumbs" id="g-thumbs"></div>
+        <button type="button" class="pick" id="g-pick">📷 Beweisbild hinzufügen</button>
+        <input type="file" accept="image/*" multiple hidden id="g-file"></div>
       <p class="muted" style="margin:0 4px">Zählt, sobald jemand Unbeteiligtes bestätigt.</p>
       <p class="error" id="g-error"></p>
       <button type="submit" class="btn block" id="g-save">Vergeben</button>
     </form>`);
   const form = sheet.querySelector('form');
+  const images = []; // { base64, url }
+  const drawThumbs = () => {
+    sheet.querySelector('#g-thumbs').innerHTML = images
+      .map((img, i) => `<span class="thumb"><img src="${img.url}" alt=""><button type="button" data-rm="${i}" aria-label="Bild entfernen">✕</button></span>`)
+      .join('');
+    sheet.querySelectorAll('[data-rm]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const [img] = images.splice(Number(b.dataset.rm), 1);
+        URL.revokeObjectURL(img.url);
+        drawThumbs();
+      })
+    );
+    sheet.querySelector('#g-pick').hidden = images.length >= MAX_PROOFS;
+  };
+  pickImages(sheet.querySelector('#g-pick'), sheet.querySelector('#g-file'), () => MAX_PROOFS - images.length, sheet.querySelector('#g-error'), async (base64) => {
+    images.push({ base64, url: URL.createObjectURL(base64ToBlob(base64)) });
+    drawThumbs();
+  });
+  sheet.addEventListener('close', () => images.forEach((img) => URL.revokeObjectURL(img.url)));
   sheet.querySelectorAll('[data-set]').forEach((b) =>
     b.addEventListener('click', () => { form.amount.value = b.dataset.set; })
   );
@@ -422,12 +464,12 @@ function openGiveDialog(category) {
     };
     localStorage.setItem('xp_last_to', entry.to);
     sheet.close();
-    savePoints(category.id, entry);
+    savePoints(category.id, entry, images.map((img) => img.base64));
   });
 }
 
 // Sofort anzeigen, im Hintergrund speichern; bei Fehler wieder entfernen und melden.
-async function savePoints(categoryId, entry) {
+async function savePoints(categoryId, entry, images = []) {
   const list = pendingByCat.get(categoryId) || [];
   list.push(entry);
   pendingByCat.set(categoryId, list);
@@ -440,6 +482,11 @@ async function savePoints(categoryId, entry) {
     if (err instanceof ApiError && err.code === 'unauthorized') return; // Logout räumt auf
     flash = `Nicht gespeichert (${formatAmount(entry.amount)} an ${entry.to}): ${errText(err)}`;
   }
+  // Bilder erst nach dem Punkt hochladen: ein Fehler hier kostet nie den Punkt.
+  let proofs = [];
+  let uploadFailed = false;
+  if (saved && images.length) ({ proofs, failed: uploadFailed } = await uploadProofs(saved.id, images));
+  const warnUpload = () => { if (uploadFailed) setStatus(UPLOAD_FAILED, 'warn'); };
   const rest = (pendingByCat.get(categoryId) || []).filter((p) => p !== entry);
   if (rest.length) pendingByCat.set(categoryId, rest);
   else pendingByCat.delete(categoryId);
@@ -448,21 +495,160 @@ async function savePoints(categoryId, entry) {
     // Offenen Eintrag in den gespeicherten Stand übernehmen, damit nichts flackert.
     const key = `cat:${categoryId}`;
     const cached = readCache(store, key);
-    if (cached) writeCache(store, key, { ...cached, open: [openFromPoint(saved), ...(cached.open || [])] });
+    if (cached) writeCache(store, key, { ...cached, open: [{ ...openFromPoint(saved), proofs }, ...(cached.open || [])] });
   }
   if (!shown || shown.categoryId !== categoryId) {
     showFlash(); // anderer Bildschirm: Meldung dort zeigen (oder beim nächsten Aufruf)
+    warnUpload();
     return;
   }
   if (!pendingByCat.has(categoryId)) {
-    renderCategory(categoryId); // gespeicherter Stand sofort, frischer Stand vom Backend danach
+    renderCategory(categoryId).then(warnUpload); // gespeicherter Stand sofort, frischer Stand vom Backend danach
     return;
   }
+  warnUpload();
   // weitere Vergaben laufen noch: nur neu zeichnen
   const cached = readCache(store, `cat:${categoryId}`);
   if (cached) shown.data = cached;
   drawCategory();
   showFlash();
+}
+
+// ---------- Beweisbilder ----------
+
+// Bilder nacheinander hochladen; beim ersten Fehler aufhören.
+async function uploadProofs(pointId, images) {
+  const proofs = [];
+  for (let i = 0; i < images.length; i++) {
+    setStatus(images.length > 1 ? `Bild ${i + 1}/${images.length} wird hochgeladen …` : 'Bild wird hochgeladen …');
+    try {
+      const proof = await call('addProof', { pointId, data: images[i] });
+      await proofCache.put(proof.id, images[i]);
+      proofs.push(proof);
+    } catch {
+      return { proofs, failed: true };
+    }
+  }
+  setStatus('');
+  return { proofs, failed: false };
+}
+
+function imageErrorText(err) {
+  return err && err.message === 'too_large' ? errorMessage('too_large') : 'Dieses Bild kann nicht gelesen werden.';
+}
+
+// Knopf öffnet die Bildauswahl; jedes Bild wird verkleinert und an onImage übergeben.
+function pickImages(button, input, remaining, errorEl, onImage) {
+  button.addEventListener('click', () => input.click());
+  input.addEventListener('change', async () => {
+    const files = [...input.files].slice(0, Math.max(0, remaining()));
+    input.value = '';
+    errorEl.textContent = '';
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Bild wird vorbereitet …';
+    try {
+      for (const file of files) {
+        try {
+          await onImage(await prepareImage(file));
+        } catch (err) {
+          errorEl.textContent = err instanceof ApiError ? errText(err) : imageErrorText(err);
+          if (err instanceof ApiError) break;
+        }
+      }
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  });
+}
+
+async function loadProofBlob(id) {
+  const cached = await proofCache.get(id);
+  if (cached) return cached;
+  const res = await call('getProof', { id });
+  await proofCache.put(id, res.data);
+  return base64ToBlob(res.data);
+}
+
+function openProofSheet(entry, categoryId) {
+  const me = currentUser();
+  let proofs = [...(entry.proofs || [])];
+  const urls = [];
+  const amtClass = entry.amount > 0 ? 'pos' : 'neg';
+  const sheet = openSheet(`
+    <h2>Beweisbilder</h2>
+    <div class="proof-head">
+      <span class="avatar ${entry.to === me ? 'me' : ''}">${animal(entry.to)}</span>
+      <div class="main"><div class="who">${escapeHtml(entry.from)} → ${escapeHtml(entry.to)}</div>
+        ${entry.reason ? `<div class="why">${escapeHtml(entry.reason)}</div>` : ''}</div>
+      <b class="amt ${amtClass}">${formatAmount(entry.amount)}</b>
+    </div>
+    <div id="pv-strip"></div>
+    <p class="error" id="pv-error"></p>
+    <button type="button" class="pick" id="pv-add">＋ Bild hinzufügen</button>
+    <input type="file" accept="image/*" multiple hidden id="pv-file">`);
+  const errorEl = sheet.querySelector('#pv-error');
+  sheet.addEventListener('close', () => urls.forEach((u) => URL.revokeObjectURL(u)));
+
+  const draw = () => {
+    const strip = sheet.querySelector('#pv-strip');
+    sheet.querySelector('#pv-add').hidden = proofs.length >= MAX_PROOFS;
+    if (!proofs.length) {
+      strip.innerHTML = '<p class="empty">Noch kein Beweisbild.</p>';
+      return;
+    }
+    strip.innerHTML = `<div class="proof-strip">${proofs
+      .map(
+        (p) => `<figure class="proof" data-proof="${escapeHtml(p.id)}">
+          <div class="proof-img skel"></div>
+          <figcaption><span>von ${escapeHtml(p.uploaded_by)} · ${escapeHtml(dayLabel(p.created_at))} ${escapeHtml(formatTime(p.created_at))}</span>
+            ${sameName(p.uploaded_by, me) ? `<button type="button" class="link" data-del="${escapeHtml(p.id)}">Löschen</button>` : ''}</figcaption>
+        </figure>`
+      )
+      .join('')}</div>`;
+    strip.querySelectorAll('[data-del]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        if (!confirm('Dieses Bild löschen?')) return;
+        b.disabled = true;
+        try {
+          await call('deleteProof', { id: b.dataset.del });
+          proofs = proofs.filter((p) => p.id !== b.dataset.del);
+          draw();
+          changed();
+        } catch (err) {
+          b.disabled = false;
+          errorEl.textContent = errText(err);
+        }
+      })
+    );
+    strip.querySelectorAll('[data-proof]').forEach(async (fig) => {
+      const box = fig.querySelector('.proof-img');
+      try {
+        const url = URL.createObjectURL(await loadProofBlob(fig.dataset.proof));
+        urls.push(url);
+        box.classList.remove('skel');
+        box.innerHTML = `<img src="${url}" alt="Beweisbild">`;
+      } catch (err) {
+        box.classList.remove('skel');
+        box.innerHTML = `<p class="muted">${escapeHtml(
+          err instanceof ApiError && err.code === 'network' ? 'Offline – Bild nicht verfügbar.' : errText(err)
+        )}</p>`;
+      }
+    });
+  };
+  const changed = () => {
+    if (shown && shown.categoryId === categoryId) renderCategory(categoryId);
+  };
+
+  pickImages(sheet.querySelector('#pv-add'), sheet.querySelector('#pv-file'), () => MAX_PROOFS - proofs.length, errorEl, async (base64) => {
+    const proof = await call('addProof', { pointId: entry.id, data: base64 });
+    await proofCache.put(proof.id, base64);
+    proofs.push(proof);
+    draw();
+    changed();
+  });
+  draw();
 }
 
 // ---------- Router ----------
