@@ -57,7 +57,7 @@ Drive-Ordner „X-Punkt Beweise“: `setupSheets()` legt ihn an, falls es keinen
 Alle Aktionen brauchen ein gültiges Token.
 
 - **`addProof {pointId, data}`** – `data` = Base64 eines JPEG (ohne `data:`-Präfix).
-  - Fehler: `invalid_input` (leer, kein gültiges Base64, kein JPEG), `too_large` (> 700.000 Zeichen Base64 ≈ 500 KB), `not_found` (Punkt unbekannt), `too_many_proofs` (schon 5).
+  - Fehler: `invalid_input` (leer, kein gültiges Base64, kein JPEG), `too_large` (> 700.000 Zeichen Base64 ≈ 500 KB), `not_found` (Punkt unbekannt **oder** abgelehnt/zurückgezogen – solche Punkte zeigt die App nicht, Bilder daran wären unsichtbar; *Entscheidung des Designers*), `too_many_proofs` (schon 5).
   - Ablauf: Prüfungen → Datei in Drive schreiben (ohne Lock) → unter Lock erneut zählen und Zeile anhängen. Ist unter Lock das Limit inzwischen erreicht: Datei wieder in den Papierkorb, `too_many_proofs`.
   - Antwort: `{id, uploaded_by, created_at}`.
 - **`getProof {id}`** – Antwort `{id, mime:'image/jpeg', data}` (Base64). `not_found`, wenn unbekannt.
@@ -82,7 +82,7 @@ Neue Fehlermeldungen in der App:
 
 **Zwischenspeicher:** Cache Storage `x-punkt-proofs`, Schlüssel = Beweis-ID. Beweisbilder ändern sich nie, also kein Ablaufdatum. Höchstens **100** Bilder; darüber fliegt das am längsten nicht angesehene raus (Zugriffsreihenfolge im localStorage unter einem eigenen Schlüssel, nicht `xp_c:`). Selbst hochgeladene Bilder kommen direkt in den Speicher. Beim Ab- und Anmelden wird der Bildspeicher gelöscht. Ohne Netz: Bilder aus dem Speicher werden gezeigt, andere zeigen „Offline – Bild nicht verfügbar.“
 
-Der Service Worker cached die Bilder **nicht** selbst; er wird nur in der Versionsnummer hochgezählt.
+Der Service Worker cached die Bilder **nicht** selbst. Sein `activate`-Handler löscht heute jeden Cache außer dem aktuellen `x-punkt-vN`; er muss `x-punkt-proofs` künftig stehen lassen, sonst wäre der Bildspeicher nach jedem Deploy leer. Versionsnummer hochzählen.
 
 ## Einrichtung (README)
 
