@@ -46,6 +46,7 @@ Ranglisten für dich und deine Freunde. Jeder kann Kategorien anlegen (z. B. „
 | Person überall abmelden | Zelle `token` leeren |
 | Punkte korrigieren | Zeile in **Punkte** löschen oder `amount` ändern |
 | Vergabe von Hand bestätigen/verwerfen | In **Punkte** die Spalte `status` auf `bestätigt` bzw. `abgelehnt` setzen (leer = bestätigt, `offen` = wartet) |
+| Beweisbild entfernen | Zeile in **Beweise** löschen und die Datei (Name `<Punkt-ID>_<Beweis-ID>.jpg`) im Drive-Ordner **X-Punkt Beweise** in den Papierkorb legen |
 | Kategorie umbenennen/löschen | Zeile in **Kategorien** ändern bzw. löschen (Punkte der Kategorie dann ebenfalls löschen) |
 
 **Wichtig:** Nach Änderungen am *Skript* musst du unter **Bereitstellen → Bereitstellungen verwalten → Bearbeiten → Version: Neue Version** neu bereitstellen, sonst läuft die alte Version weiter. Änderungen an den *Daten* im Sheet wirken sofort.
@@ -59,6 +60,16 @@ Bisher vergebene Punkte bleiben unverändert und zählen weiter. Einmalig:
 3. **Bereitstellen → Bereitstellungen verwalten → Bearbeiten → Version: Neue Version → Bereitstellen.** Die URL bleibt gleich.
 
 Bis Schritt 3 erledigt ist, meldet die neue App beim Bestätigen einen Fehler, weil das alte Skript die Aktion nicht kennt.
+
+## Update: Beweisbilder (bestehende Installation)
+
+Einmalig:
+
+1. Im Apps-Script-Editor die Dateien `logic.js`, `sheetStore.js` und `Code.js` durch die neuen Versionen aus `backend/` ersetzen und speichern.
+2. Oben die Funktion **setupSheets** auswählen und **Ausführen**. Sie legt das Blatt **Beweise** und in deinem Google Drive den privaten Ordner **X-Punkt Beweise** an. Google fragt dabei einmal nach der Berechtigung für Drive – erlauben. (Der Dialog nennt Zugriff auf dein Drive; das Skript nutzt nur diesen Ordner.)
+3. **Bereitstellen → Bereitstellungen verwalten → Bearbeiten → Version: Neue Version → Bereitstellen.** Die URL bleibt gleich.
+
+Bis Schritt 3 erledigt ist, meldet die App beim Hochladen eines Bildes einen Fehler; Punkte vergeben geht trotzdem.
 
 ## Entwicklung
 
@@ -78,5 +89,6 @@ Der Dev-Server nutzt dieselbe Logik wie das Apps Script, aber mit In-Memory-Date
 - Jede Vergabe ist zuerst **offen** und zählt erst, wenn jemand bestätigt, der weder vergeben noch bekommen hat; die erste Entscheidung (bestätigen oder ablehnen) gilt
 - Wer vergeben hat, kann eine offene Vergabe zurückziehen
 - Vergaben von vor der Bestätigungspflicht (leerer `status`) gelten als bestätigt
+- Beweisbilder sind optional: jeder darf zu offenen oder bestätigten Vergaben Bilder hinzufügen, höchstens 5 pro Vergabe; löschen kann man nur eigene Bilder (die Datei landet im Drive-Papierkorb, 30 Tage wiederherstellbar). Die Bilder sind privat und nur in der App sichtbar
 - Kategorienamen: 1–40 Zeichen; Groß-/Kleinschreibung zählt bei Duplikaten nicht; aus „Bier-Punkt“ wird „Bier“
 - Nutzernamen beim Login: Groß-/Kleinschreibung egal
