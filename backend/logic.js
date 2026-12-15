@@ -181,6 +181,65 @@ function actionWithdrawPoint(body, store, deps, me) {
   return decide(store, deps, me, point, 'zurückgezogen');
 }
 
+const MAX_PROOFS = 5;
+const MAX_PROOF_CHARS = 700000;
+const JPEG_BASE64 = /^\/9j\/[A-Za-z0-9+/]*={0,2}$/;
+
+function proofsOf(store, pointId) {
+  return store.getProofs().filter((b) => String(b.point_id) === String(pointId));
+}
+
+function publicProof(b) {
+  return { id: b.id, uploaded_by: b.uploaded_by, created_at: b.created_at };
+}
+
+function findProof(store, id) {
+  const wanted = String(id == null ? '' : id);
+  if (!wanted) return null;
+  return store.getProofs().find((b) => String(b.id) === wanted) || null;
+}
+
+// Drive-Zugriff ohne Lock (langsam), Sheet-Zugriff unter Lock.
+function actionAddProof(body, store, deps, me) {
+  const data = typeof body.data === 'string' ? body.data : '';
+  if (!JPEG_BASE64.test(data)) return fail('invalid_input');
+  if (data.length > MAX_PROOF_CHARS) return fail('too_large');
+  const point = findPoint(store, body.pointId);
+  if (!point || !(point.status === OPEN || isCounted(point))) return fail('not_found');
+  if (proofsOf(store, point.id).length >= MAX_PROOFS) return fail('too_many_proofs');
+  const proof = { id: deps.uuid(), point_id: point.id, file_id: '', uploaded_by: me.username, created_at: deps.now() };
+  proof.file_id = deps.saveFile(point.id + '_' + proof.id + '.jpg', data);
+  const added = deps.withLock(() => {
+    if (proofsOf(store, point.id).length >= MAX_PROOFS) return false;
+    store.addProof(proof);
+    return true;
+  });
+  if (!added) {
+    deps.trashFile(proof.file_id);
+    return fail('too_many_proofs');
+  }
+  return ok(publicProof(proof));
+}
+
+function actionGetProof(body, store, deps, me) {
+  const proof = findProof(store, body.id);
+  if (!proof) return fail('not_found');
+  return ok({ id: proof.id, mime: 'image/jpeg', data: deps.readFile(proof.file_id) });
+}
+
+function actionDeleteProof(body, store, deps, me) {
+  const result = deps.withLock(() => {
+    const proof = findProof(store, body.id);
+    if (!proof) return fail('not_found');
+    if (normName(proof.uploaded_by) !== normName(me.username)) return fail('not_allowed');
+    store.deleteProof(proof.id);
+    return ok(proof);
+  });
+  if (!result.ok) return result;
+  deps.trashFile(result.data.file_id);
+  return ok({ id: result.data.id });
+}
+
 function newestFirst(points) {
   return points
     .map((p, i) => ({ p, i }))
@@ -194,16 +253,23 @@ function actionGetCategory(body, store, deps, me) {
   const all = store.getPoints().filter((p) => String(p.category_id) === String(category.id));
   const counted = all.filter(isCounted);
   const usernames = store.getUsers().map((u) => u.username);
+  const proofs = store.getProofs();
+  const proofList = (p) =>
+    proofs
+      .filter((b) => String(b.point_id) === String(p.id))
+      .sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
+      .map(publicProof);
   const base = (p) => ({ from: p.from_user, to: p.to_user, amount: Number(p.amount), reason: p.reason || '', created_at: p.created_at });
   return ok({
     category: { id: category.id, name: category.name, label: labelOf(category.name) },
     ranking: computeRanking(usernames, counted),
-    history: newestFirst(counted).map((p) => ({ ...base(p), approved_by: p.decided_by || '' })),
+    history: newestFirst(counted).map((p) => ({ id: p.id, ...base(p), approved_by: p.decided_by || '', proofs: proofList(p) })),
     open: newestFirst(all.filter((p) => p.status === OPEN)).map((p) => ({
       id: p.id,
       ...base(p),
       canDecide: !isInvolved(p, me.username),
       canWithdraw: normName(p.from_user) === normName(me.username),
+      proofs: proofList(p),
     })),
   });
 }
@@ -218,6 +284,10 @@ const ACTIONS = {
   getCategory: [actionGetCategory, true, false],
   decidePoint: [actionDecidePoint, true, true],
   withdrawPoint: [actionWithdrawPoint, true, true],
+  // Beweise nehmen den Lock selbst, nur um den Sheet-Teil (Drive-Zugriff bleibt außerhalb).
+  addProof: [actionAddProof, true, false],
+  getProof: [actionGetProof, true, false],
+  deleteProof: [actionDeleteProof, true, false],
 };
 
 function ok(data) {

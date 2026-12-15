@@ -29,6 +29,19 @@ const deps = {
   uuid: () => crypto.randomUUID(),
   now: () => new Date().toISOString(),
   withLock: (fn) => fn(),
+  // Beweisbilder im Speicher statt in Drive
+  files: new Map(),
+  saveFile(name, data) {
+    const id = crypto.randomUUID();
+    this.files.set(id, data);
+    return id;
+  },
+  readFile(id) {
+    return this.files.get(id);
+  },
+  trashFile(id) {
+    this.files.delete(id);
+  },
 };
 
 function send(res, status, type, body) {

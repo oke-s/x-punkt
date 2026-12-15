@@ -34,7 +34,7 @@ test('a new point is open: not counted, not in history, listed as open per viewe
   assert.ok(forCarla.ranking.every((r) => r.points === 0));
   assert.deepEqual(forCarla.history, []);
   assert.deepEqual(forCarla.open, [
-    { id: p.id, from: 'Anna', to: 'Ben', amount: 3, reason: 'Runde', created_at: p.created_at, canDecide: true, canWithdraw: false },
+    { id: p.id, from: 'Anna', to: 'Ben', amount: 3, reason: 'Runde', created_at: p.created_at, canDecide: true, canWithdraw: false, proofs: [] },
   ]);
   const forAnna = as('Anna')('getCategory', { id: 'c1' }).data.open[0];
   assert.equal(forAnna.canDecide, false);
