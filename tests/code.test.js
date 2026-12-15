@@ -8,9 +8,9 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { createFakeSpreadsheet } = require('./fakeSpreadsheet.js');
 
-function loadAppsScript(spreadsheet) {
+function loadAppsScript(spreadsheet, log = []) {
   const ctx = {
-    SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet },
+    SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet, flush: () => log.push('flush') },
     ContentService: {
       MimeType: { JSON: 'json' },
       createTextOutput: (text) => ({ text, setMimeType() { return this; } }),
@@ -22,7 +22,7 @@ function loadAppsScript(spreadsheet) {
       computeDigest: (alg, s) => Array.from(crypto.createHash('sha256').update(s, 'utf8').digest()).map((b) => (b > 127 ? b - 256 : b)),
       getUuid: () => crypto.randomUUID(),
     },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock: () => log.push('lock'), releaseLock: () => log.push('release') }) },
   };
   vm.createContext(ctx);
   for (const f of ['logic.js', 'sheetStore.js', 'Code.js']) {
@@ -41,6 +41,13 @@ test('sha256Hex matches node crypto', () => {
   const ctx = loadAppsScript(createFakeSpreadsheet(sheets()));
   const hex = vm.runInContext('appsScriptDeps().sha256Hex("salz:passwort-ä")', ctx);
   assert.equal(hex, crypto.createHash('sha256').update('salz:passwort-ä', 'utf8').digest('hex'));
+});
+
+test('withLock flushes sheet writes before releasing the lock', () => {
+  const log = [];
+  const ctx = loadAppsScript(createFakeSpreadsheet(sheets()), log);
+  ctx.doPost({ postData: { contents: JSON.stringify({ action: 'login', username: 'Anna', password: 'geheim' }) } });
+  assert.deepEqual(log, ['lock', 'flush', 'release']);
 });
 
 test('doPost logs in and rejects bad JSON', () => {

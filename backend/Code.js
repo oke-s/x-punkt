@@ -33,7 +33,9 @@ function appsScriptDeps() {
       const lock = LockService.getScriptLock();
       lock.waitLock(10000);
       try {
-        return fn();
+        const result = fn();
+        SpreadsheetApp.flush(); // Schreibzugriffe sichtbar machen, bevor der nächste Request den Lock bekommt
+        return result;
       } finally {
         lock.releaseLock();
       }

@@ -31,7 +31,9 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   event.respondWith(
-    fetch(req)
+    // no-cache: am HTTP-Cache vorbei (GitHub Pages: max-age=600), damit nach einem Deploy
+    // nie alte und neue Module gemischt werden.
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok) {
           const copy = res.clone();

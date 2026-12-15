@@ -12,6 +12,13 @@ function cellToString(v) {
   return String(v == null ? '' : v).trim();
 }
 
+// Führendes Apostroph erzwingt Text: verhindert, dass Nutzereingaben als Formel
+// (=IMAGE(...), +..., -...) ausgeführt oder zu Zahl/Datum umgewandelt werden.
+// Sheets speichert das Apostroph nicht mit.
+function toCell(v) {
+  return typeof v === 'string' && v !== '' ? "'" + v : v;
+}
+
 function createSheetStore(spreadsheet) {
   function table(name) {
     const sheet = spreadsheet.getSheetByName(name);
@@ -42,7 +49,7 @@ function createSheetStore(spreadsheet) {
     const { sheet, col } = table(name);
     const width = Math.max(...Object.values(col)) + 1;
     const row = new Array(width).fill('');
-    SHEET_COLUMNS[name].forEach((key) => { row[col[key]] = obj[key] == null ? '' : obj[key]; });
+    SHEET_COLUMNS[name].forEach((key) => { row[col[key]] = obj[key] == null ? '' : toCell(obj[key]); });
     sheet.appendRow(row);
   }
 
@@ -53,7 +60,7 @@ function createSheetStore(spreadsheet) {
       for (let r = 1; r < values.length; r++) {
         if (cellToString(values[r][col.username]) === username) {
           Object.keys(fields).forEach((key) => {
-            if (key in col) sheet.getRange(r + 1, col[key] + 1).setValue(fields[key]);
+            if (key in col) sheet.getRange(r + 1, col[key] + 1).setValue(toCell(fields[key]));
           });
           return;
         }

@@ -18,7 +18,7 @@ Ranglisten für dich und deine Freunde. Jeder kann Kategorien anlegen (z. B. „
 4. Speichern. Wähle oben die Funktion **`setupSheets`** und klicke **Ausführen**. Erteile beim ersten Mal die Berechtigung („Erweitert → zu X-Punkt wechseln“, denn das Skript ist dein eigenes).
    Danach hat das Sheet die Blätter **Nutzer**, **Kategorien** und **Punkte**.
 5. Trage im Blatt **Nutzer** pro Person den `username` und ein Startpasswort in `password` ein. Die anderen Spalten bleiben leer.
-   Beim ersten Login wird das Passwort automatisch durch einen Hash ersetzt, sodass es danach niemand mehr lesen kann, auch du nicht.
+   Beim ersten Login wird das Passwort automatisch durch einen Hash ersetzt. (Im Versionsverlauf des Sheets bleibt das Startpasswort sichtbar, deshalb einfache Startpasswörter vergeben, die niemand woanders nutzt.)
 6. Klicke auf **Bereitstellen → Neue Bereitstellung**, Typ **Web-App**:
    - *Ausführen als:* **Ich**
    - *Zugriff:* **Jeder**
@@ -41,7 +41,8 @@ Ranglisten für dich und deine Freunde. Jeder kann Kategorien anlegen (z. B. „
 | Was | So geht's |
 |---|---|
 | Person hinzufügen | Neue Zeile in **Nutzer** mit `username` + `password` |
-| Passwort zurücksetzen | In der Zeile `salt` und `hash` leeren, neues `password` eintragen |
+| Passwort zurücksetzen | In der Zeile `salt`, `hash` **und** `token` leeren, neues `password` eintragen (das Leeren von `token` meldet alte Geräte ab) |
+| Person umbenennen | Besser nicht: Punkte hängen am Namen. Falls doch, den Namen auch in **Punkte** (`from_user`/`to_user`) ersetzen |
 | Person überall abmelden | Zelle `token` leeren |
 | Punkte korrigieren | Zeile in **Punkte** löschen oder `amount` ändern |
 | Kategorie umbenennen/löschen | Zeile in **Kategorien** ändern bzw. löschen (Punkte der Kategorie dann ebenfalls löschen) |
