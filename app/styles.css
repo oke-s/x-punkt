@@ -84,6 +84,9 @@ button { font: inherit; cursor: pointer; }
 .history { list-style: none; margin: 0; padding: 0; }
 .history li { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .history time { display: block; font-size: .8rem; color: var(--muted); margin-top: 2px; }
+.history li.pending { opacity: .55; }
+.status { color: var(--muted); font-size: .85rem; margin: -4px 0 8px; }
+#flash:empty { display: none; }
 
 .back { display: inline-block; margin-top: 4px; color: var(--muted); text-decoration: none; }
 

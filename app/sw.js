@@ -1,6 +1,6 @@
 // Service Worker: nur für Installierbarkeit und schnelleres Laden der App-Hülle.
 // Network-first: immer die neueste Version, Cache nur als Rückfall. API-Aufrufe werden nie gecacht.
-const CACHE = 'x-punkt-v1';
+const CACHE = 'x-punkt-v2';
 const SHELL = [
   './',
   'index.html',
@@ -8,6 +8,8 @@ const SHELL = [
   'app.js',
   'api.js',
   'format.js',
+  'cache.js',
+  'optimistic.js',
   'config.js',
   'manifest.webmanifest',
   'icons/icon-192.png',

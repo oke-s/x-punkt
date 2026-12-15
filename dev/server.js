@@ -9,6 +9,7 @@ const { handleRequest } = require('../backend/logic.js');
 const { createMemoryStore } = require('../backend/memoryStore.js');
 
 const PORT = Number(process.env.PORT) || 8787;
+const DELAY = Number(process.env.DELAY) || 300; // z. B. DELAY=2000 npm run dev
 const APP_DIR = path.join(__dirname, '..', 'app');
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -48,7 +49,7 @@ const server = http.createServer((req, res) => {
       } catch {
         result = { ok: false, error: 'invalid_input' };
       }
-      setTimeout(() => send(res, 200, MIME['.json'], JSON.stringify(result)), 300); // Apps-Script-Latenz andeuten
+      setTimeout(() => send(res, 200, MIME['.json'], JSON.stringify(result)), DELAY); // Apps-Script-Latenz andeuten
     });
     return;
   }
