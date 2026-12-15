@@ -84,6 +84,22 @@ export function initial(name) {
   return first ? first.toLocaleUpperCase('de') : '?';
 }
 
+// Kachel einer Kategorie: ihr Emoji, sonst der erste Buchstabe.
+export function categoryTile(c) {
+  return (c && c.emoji) || initial(c && c.name);
+}
+
+// Letztes Zeichen (Graphem) eines Textes, z. B. das zuletzt getippte Emoji.
+export function lastEmoji(text) {
+  const t = String(text == null ? '' : text).trim();
+  if (!t) return '';
+  if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+    const parts = [...new Intl.Segmenter('de', { granularity: 'grapheme' }).segment(t)];
+    return parts.length ? parts[parts.length - 1].segment : '';
+  }
+  return [...t].pop();
+}
+
 const MESSAGES = {
   bad_login: 'Nutzername oder Passwort falsch.',
   unauthorized: 'Bitte erneut einloggen.',
@@ -98,6 +114,7 @@ const MESSAGES = {
   already_decided: 'Darüber wurde schon entschieden.',
   too_large: 'Das Bild ist zu groß.',
   too_many_proofs: 'Mehr als 5 Bilder pro Punkt gehen nicht.',
+  invalid_emoji: 'Bitte genau ein Emoji wählen – Tiere sind schon für Personen vergeben.',
 };
 
 export function errorMessage(code) {

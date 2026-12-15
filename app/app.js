@@ -1,5 +1,6 @@
 import { call, login, logout, isLoggedIn, currentUser, ApiError } from './api.js';
-import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial, animal, dayLabel } from './format.js';
+import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial, animal, dayLabel, categoryTile, lastEmoji } from './format.js';
+import { EMOJI_GROUPS } from './emojis.js';
 import { readCache, writeCache, loadWithCache } from './cache.js';
 import { applyPending, openFromPoint } from './optimistic.js';
 import { createProofCache, prepareImage, base64ToBlob } from './proofs.js';
@@ -120,7 +121,13 @@ function renderLogin() {
 
 // ---------- Startseite: Kategorien ----------
 
-const SUGGESTIONS = ['Bier', 'Pünktlichkeit', 'Sport', 'Kochen', 'Ausreden'];
+const SUGGESTIONS = [
+  { name: 'Bier', emoji: '🍺' },
+  { name: 'Pünktlichkeit', emoji: '⏰' },
+  { name: 'Sport', emoji: '⚽' },
+  { name: 'Kochen', emoji: '🍳' },
+  { name: 'Ausreden', emoji: '🤷' },
+];
 
 async function renderHome() {
   const id = ++renderId;
@@ -142,7 +149,7 @@ async function renderHome() {
         ? `<ul class="list">${cats
             .map(
               (c) => `<li><a class="item" href="#/k/${encodeURIComponent(c.id)}">
-                <span class="tile">${escapeHtml(initial(c.name))}</span>
+                <span class="tile">${escapeHtml(categoryTile(c))}</span>
                 <span class="main">${escapeHtml(c.label)}</span>
                 ${c.openForMe ? `<span class="badge">${c.openForMe} offen</span>` : ''}
                 <span class="chev">›</span></a></li>`
@@ -167,27 +174,42 @@ function openNewCategory() {
         <input name="name" maxlength="40" placeholder="Name der Kategorie" aria-label="Name der Kategorie" required>
       </div>
       <p class="muted" id="cat-preview" style="margin:10px 4px 14px;min-height:1.2em"></p>
-      <div class="chips">${SUGGESTIONS.map((s) => `<button type="button" class="chip" data-name="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('')}</div>
+      <div class="chips">${SUGGESTIONS.map((s) => `<button type="button" class="chip" data-name="${escapeHtml(s.name)}" data-emoji="${escapeHtml(s.emoji)}">${escapeHtml(s.emoji)} ${escapeHtml(s.name)}</button>`).join('')}</div>
+      <h3 class="emoji-title">Emoji <span class="muted">(optional)</span></h3>
+      <div class="emoji-pick">${EMOJI_GROUPS.map(
+        (g) => `<p class="emoji-group">${escapeHtml(g.label)}</p>
+        <div class="emoji-grid">${g.emojis.map((e) => `<button type="button" class="emoji" data-emoji="${escapeHtml(e)}" aria-label="${escapeHtml(e)}" aria-pressed="false">${escapeHtml(e)}</button>`).join('')}</div>`
+      ).join('')}</div>
+      <label class="emoji-own">Anderes Emoji
+        <input name="ownEmoji" inputmode="text" autocomplete="off" placeholder="über die Emoji-Tastatur" aria-label="Anderes Emoji">
+      </label>
       <p class="error" id="cat-error"></p>
       <button class="btn block" type="submit">Erstellen</button>
     </form>`);
   const form = sheet.querySelector('form');
+  let emoji = '';
   const update = () => {
     const n = form.name.value.trim().replace(/-punkt$/i, '').trim();
     sheet.querySelector('#cat-preview').textContent = n ? `Punkte heißen dann „${n}-Punkt“.` : '';
-    sheet.querySelector('#cat-tile').textContent = n ? initial(n) : '?';
+    sheet.querySelector('#cat-tile').textContent = emoji || (n ? initial(n) : '?');
+    sheet.querySelectorAll('.emoji').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.emoji === emoji)));
   };
+  const pick = (e) => { emoji = e; update(); };
   form.name.addEventListener('input', update);
   sheet.querySelectorAll('[data-name]').forEach((b) =>
-    b.addEventListener('click', () => { form.name.value = b.dataset.name; update(); form.name.focus(); })
+    b.addEventListener('click', () => { form.name.value = b.dataset.name; form.ownEmoji.value = ''; pick(b.dataset.emoji); form.name.focus(); })
   );
+  sheet.querySelectorAll('.emoji').forEach((b) =>
+    b.addEventListener('click', () => { form.ownEmoji.value = ''; pick(emoji === b.dataset.emoji ? '' : b.dataset.emoji); })
+  );
+  form.ownEmoji.addEventListener('input', () => pick(lastEmoji(form.ownEmoji.value)));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const errEl = sheet.querySelector('#cat-error');
     errEl.textContent = '';
     try {
       const cat = await busy(form.querySelector('[type=submit]'), 'Einen Moment …', () =>
-        call('createCategory', { name: form.name.value })
+        call('createCategory', { name: form.name.value, emoji })
       );
       const cats = readCache(store, 'cats');
       if (cats) {
@@ -293,7 +315,7 @@ function drawCategory() {
   const mine = ranking.find((r) => r.username === me);
   const groups = groupByDay(history);
   body.innerHTML = `
-    <div class="hero"><span class="tile big">${escapeHtml(initial(category.name))}</span><h1>${escapeHtml(category.label)}</h1></div>
+    <div class="hero"><span class="tile big">${escapeHtml(categoryTile(category))}</span><h1>${escapeHtml(category.label)}</h1></div>
     ${
       open.length
         ? `<h2>Wartet auf Bestätigung</h2><ul class="history">${open.map((o) => openItem(o, me)).join('')}</ul>`

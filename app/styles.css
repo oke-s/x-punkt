@@ -184,6 +184,19 @@ dialog.sheet::backdrop { background: rgba(20, 18, 60, .35); }
 .chip:has(input:checked) { background: var(--accent-soft); border-color: var(--accent-text); color: var(--accent-text); }
 .chip:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 
+/* Emoji-Auswahl beim Erstellen einer Kategorie */
+.emoji-title { font-size: 1rem; font-weight: 800; color: var(--ink); margin: 20px 4px 6px; }
+.emoji-pick { max-height: 240px; overflow-y: auto; border-radius: 14px; background: var(--card); padding: 4px 8px 8px; }
+.emoji-group { color: var(--muted); font-size: .8rem; font-weight: 700; margin: 10px 4px 4px; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; }
+.emoji {
+  height: 44px; border: 2px solid transparent; border-radius: 12px; background: transparent;
+  font-size: 1.5rem; line-height: 1; cursor: pointer; padding: 0;
+}
+.emoji[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-text); }
+.emoji-own { display: block; margin: 12px 4px 0; color: var(--muted); font-size: .9rem; font-weight: 600; }
+.emoji-own input { margin-top: 6px; }
+
 .amount { display: flex; align-items: center; gap: 8px; }
 .amount input { text-align: center; font-size: 1.4rem; font-weight: 800; }
 .amount .step {

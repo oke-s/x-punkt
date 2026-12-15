@@ -47,6 +47,7 @@ Ranglisten für dich und deine Freunde. Jeder kann Kategorien anlegen (z. B. „
 | Punkte korrigieren | Zeile in **Punkte** löschen oder `amount` ändern |
 | Vergabe von Hand bestätigen/verwerfen | In **Punkte** die Spalte `status` auf `bestätigt` bzw. `abgelehnt` setzen (leer = bestätigt, `offen` = wartet) |
 | Beweisbild entfernen | Zeile in **Beweise** löschen und die Datei (Name `<Punkt-ID>_<Beweis-ID>.jpg`) im Drive-Ordner **X-Punkt Beweise** in den Papierkorb legen |
+| Emoji einer Kategorie setzen/ändern | Spalte `emoji` in **Kategorien** (genau ein Emoji, leer = Anfangsbuchstabe) |
 | Kategorie umbenennen/löschen | Zeile in **Kategorien** ändern bzw. löschen (Punkte der Kategorie dann ebenfalls löschen) |
 
 **Wichtig:** Nach Änderungen am *Skript* musst du unter **Bereitstellen → Bereitstellungen verwalten → Bearbeiten → Version: Neue Version** neu bereitstellen, sonst läuft die alte Version weiter. Änderungen an den *Daten* im Sheet wirken sofort.
@@ -70,6 +71,16 @@ Einmalig:
 3. **Bereitstellen → Bereitstellungen verwalten → Bearbeiten → Version: Neue Version → Bereitstellen.** Die URL bleibt gleich.
 
 Bis Schritt 3 erledigt ist, meldet die App beim Hochladen eines Bildes einen Fehler; Punkte vergeben geht trotzdem.
+
+## Update: Emoji für Kategorien (bestehende Installation)
+
+Einmalig:
+
+1. Im Apps-Script-Editor die Dateien `logic.js`, `sheetStore.js` und `Code.js` durch die neuen Versionen aus `backend/` ersetzen und speichern.
+2. Oben die Funktion **setupSheets** auswählen und **Ausführen**. Sie hängt im Blatt **Kategorien** die Spalte `emoji` an; bestehende Kategorien behalten ihren Anfangsbuchstaben.
+3. **Bereitstellen → Bereitstellungen verwalten → Bearbeiten → Version: Neue Version → Bereitstellen.** Die URL bleibt gleich.
+
+Bis Schritt 2 erledigt ist, laden die Kategorien nicht; bis Schritt 3 wird ein gewähltes Emoji nicht gespeichert.
 
 ## Entwicklung
 

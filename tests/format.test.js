@@ -113,3 +113,23 @@ test('errorMessage knows the proof error codes', async () => {
   assert.equal(errorMessage('too_large'), 'Das Bild ist zu groß.');
   assert.equal(errorMessage('too_many_proofs'), 'Mehr als 5 Bilder pro Punkt gehen nicht.');
 });
+
+test('categoryTile uses emoji, falls back to initial', async () => {
+  const { categoryTile } = await load();
+  assert.equal(categoryTile({ name: 'bier', emoji: '' }), 'B');
+  assert.equal(categoryTile({ name: 'bier' }), 'B');
+  assert.equal(categoryTile({ name: 'bier', emoji: '🍺' }), '🍺');
+});
+
+test('lastEmoji takes the last grapheme', async () => {
+  const { lastEmoji } = await load();
+  assert.equal(lastEmoji('🍺🍕'), '🍕');
+  assert.equal(lastEmoji('👨🏽‍🍳'), '👨🏽‍🍳');
+  assert.equal(lastEmoji(' 🏳️‍🌈 '), '🏳️‍🌈');
+  assert.equal(lastEmoji(''), '');
+});
+
+test('errorMessage knows invalid_emoji', async () => {
+  const { errorMessage } = await load();
+  assert.equal(errorMessage('invalid_emoji'), 'Bitte genau ein Emoji wählen – Tiere sind schon für Personen vergeben.');
+});
