@@ -1,0 +1,8 @@
+{
+  "name": "x-punkt",
+  "private": true,
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "dev": "node dev/server.js"
+  }
+}
