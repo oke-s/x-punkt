@@ -431,7 +431,7 @@ function openGiveDialog(category) {
   pickImages(sheet.querySelector('#g-pick'), sheet.querySelector('#g-file'), () => MAX_PROOFS - images.length, sheet.querySelector('#g-error'), async (base64) => {
     images.push({ base64, url: URL.createObjectURL(base64ToBlob(base64)) });
     drawThumbs();
-  });
+  }, sheet.querySelector('#g-save'));
   sheet.addEventListener('close', () => images.forEach((img) => URL.revokeObjectURL(img.url)));
   sheet.querySelectorAll('[data-set]').forEach((b) =>
     b.addEventListener('click', () => { form.amount.value = b.dataset.set; })
@@ -538,7 +538,8 @@ function imageErrorText(err) {
 }
 
 // Knopf öffnet die Bildauswahl; jedes Bild wird verkleinert und an onImage übergeben.
-function pickImages(button, input, remaining, errorEl, onImage) {
+// alsoDisable: z. B. „Vergeben“, damit nichts abgeschickt wird, während Bilder noch vorbereitet werden.
+function pickImages(button, input, remaining, errorEl, onImage, alsoDisable = null) {
   button.addEventListener('click', () => input.click());
   input.addEventListener('change', async () => {
     const files = [...input.files].slice(0, Math.max(0, remaining()));
@@ -546,6 +547,7 @@ function pickImages(button, input, remaining, errorEl, onImage) {
     errorEl.textContent = '';
     const label = button.textContent;
     button.disabled = true;
+    if (alsoDisable) alsoDisable.disabled = true;
     button.textContent = 'Bild wird vorbereitet …';
     try {
       for (const file of files) {
@@ -558,6 +560,7 @@ function pickImages(button, input, remaining, errorEl, onImage) {
       }
     } finally {
       button.disabled = false;
+      if (alsoDisable) alsoDisable.disabled = false;
       button.textContent = label;
     }
   });

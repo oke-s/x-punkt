@@ -73,3 +73,23 @@ test('without Cache Storage (old browser) the cache is a no-op', async () => {
   assert.equal(await cache.get('a'), undefined);
   await clearProofCache({ caches: undefined, storage });
 });
+
+test('concurrent puts still respect max (index updates are not lost)', async () => {
+  const { createProofCache } = await load();
+  const caches = fakeCaches();
+  const open = caches.open.bind(caches);
+  let slow = 40;
+  caches.open = async (name) => {
+    const c = await open(name);
+    const del = c.delete;
+    // Löschen dauert, frühere Aufrufe länger: spätere put-Aufrufe überholen frühere
+    c.delete = async (key) => { const ms = (slow = Math.max(0, slow - 10)); await new Promise((r) => setTimeout(r, ms)); return del(key); };
+    return c;
+  };
+  const cache = createProofCache({ caches, storage: fakeStorage(), max: 2 });
+  await Promise.all(['a', 'b', 'c', 'd', 'e'].map((id) => cache.put(id, B64)));
+  await Promise.all(['f', 'g'].map((id) => cache.get(id).then(() => cache.put(id, B64))));
+  await cache.put('h', B64);
+  const stored = caches.stores.get('x-punkt-proofs');
+  assert.equal(stored.size, 2);
+});

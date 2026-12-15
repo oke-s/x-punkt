@@ -38,6 +38,13 @@ function writeIndex(storage, list) {
 }
 
 export function createProofCache({ caches, storage, max = 100 }) {
+  // Alle Zugriffe nacheinander: der LRU-Index wird sonst von parallelen Aufrufen überschrieben.
+  let queue = Promise.resolve();
+  const serial = (fn) => {
+    const run = queue.then(fn, fn);
+    queue = run.catch(() => {});
+    return run;
+  };
   const touch = (id) => {
     const list = readIndex(storage).filter((x) => x !== id);
     list.push(id);
@@ -45,7 +52,7 @@ export function createProofCache({ caches, storage, max = 100 }) {
     return list;
   };
   return {
-    async get(id) {
+    get: (id) => serial(async () => {
       if (!caches) return undefined;
       try {
         const res = await (await caches.open(PROOF_CACHE)).match(keyOf(id));
@@ -55,8 +62,8 @@ export function createProofCache({ caches, storage, max = 100 }) {
       } catch {
         return undefined;
       }
-    },
-    async put(id, base64) {
+    }),
+    put: (id, base64) => serial(async () => {
       if (!caches) return;
       try {
         const cache = await caches.open(PROOF_CACHE);
@@ -68,7 +75,7 @@ export function createProofCache({ caches, storage, max = 100 }) {
       } catch {
         // Speicher voll o. ä.: dann eben ohne Zwischenspeicher.
       }
-    },
+    }),
   };
 }
 
