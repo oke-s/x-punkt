@@ -24,8 +24,8 @@ test('pending (still sending) entries go on top of the open list, newest first, 
   const p2 = { from: 'Anna', to: 'Ben', amount: 2, reason: 'b', created_at: 't3' };
   const out = applyPending(base(), [p1, p2]);
   assert.deepEqual(out.open.slice(0, 2), [
-    { ...p2, saving: true, canDecide: false, canWithdraw: false },
-    { ...p1, saving: true, canDecide: false, canWithdraw: false },
+    { ...p2, saving: true, canDecide: false, canWithdraw: false, proofs: [] },
+    { ...p1, saving: true, canDecide: false, canWithdraw: false, proofs: [] },
   ]);
   assert.deepEqual(out.open[2], base().open[0]);
   assert.deepEqual(out.ranking, base().ranking);
@@ -46,6 +46,6 @@ test('openFromPoint maps a server point row to an open entry for its giver', asy
   const { openFromPoint } = await load();
   assert.deepEqual(
     openFromPoint({ id: 'p9', category_id: 'c1', from_user: 'Anna', to_user: 'Ben', amount: -2, reason: 'r', created_at: 't', status: 'offen' }),
-    { id: 'p9', from: 'Anna', to: 'Ben', amount: -2, reason: 'r', created_at: 't', canDecide: false, canWithdraw: true }
+    { id: 'p9', from: 'Anna', to: 'Ben', amount: -2, reason: 'r', created_at: 't', canDecide: false, canWithdraw: true, proofs: [] }
   );
 });

@@ -1,6 +1,7 @@
 // Service Worker: nur für Installierbarkeit und schnelleres Laden der App-Hülle.
 // Network-first: immer die neueste Version, Cache nur als Rückfall. API-Aufrufe werden nie gecacht.
-const CACHE = 'x-punkt-v8';
+const CACHE = 'x-punkt-v9';
+const KEEP = [CACHE, 'x-punkt-proofs']; // Beweisbilder überleben Deploys
 const SHELL = [
   './',
   'index.html',
@@ -10,6 +11,7 @@ const SHELL = [
   'format.js',
   'cache.js',
   'optimistic.js',
+  'proofs.js',
   'config.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
@@ -24,7 +26,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

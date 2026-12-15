@@ -4,7 +4,7 @@ export function applyPending(data, pending) {
   if (!pending.length) return data;
   const sending = [...pending]
     .reverse()
-    .map((p) => ({ ...p, saving: true, canDecide: false, canWithdraw: false }));
+    .map((p) => ({ ...p, saving: true, canDecide: false, canWithdraw: false, proofs: [] }));
   return { ...data, open: sending.concat(data.open || []) };
 }
 
@@ -19,5 +19,6 @@ export function openFromPoint(p) {
     created_at: p.created_at,
     canDecide: false,
     canWithdraw: true,
+    proofs: [],
   };
 }

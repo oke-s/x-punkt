@@ -5,8 +5,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function loadSw() {
+function loadSw(cacheNames = []) {
   const listeners = {};
+  const deleted = [];
   const fetchCalls = [];
   const ctx = {
     URL,
@@ -17,7 +18,12 @@ function loadSw() {
       skipWaiting() {},
       clients: { claim() {} },
     },
-    caches: { open: async () => ({ put() {}, addAll: async () => {} }), match: async () => undefined, keys: async () => [] },
+    caches: {
+      open: async () => ({ put() {}, addAll: async () => {} }),
+      match: async () => undefined,
+      keys: async () => cacheNames,
+      delete: async (k) => { deleted.push(k); return true; },
+    },
     fetch: (req, init) => {
       fetchCalls.push({ req, init });
       return Promise.resolve({ ok: true, clone() { return this; } });
@@ -25,7 +31,7 @@ function loadSw() {
   };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'sw.js'), 'utf8'), ctx);
-  return { listeners, fetchCalls };
+  return { listeners, fetchCalls, deleted, ctx };
 }
 
 test('same-origin GET bypasses the HTTP cache so module versions never mix after a deploy', async () => {
@@ -44,4 +50,14 @@ test('POST and cross-origin requests are not intercepted', () => {
   listeners.fetch({ request: { method: 'POST', url: 'https://example.github.io/x' }, respondWith });
   listeners.fetch({ request: { method: 'GET', url: 'https://script.google.com/macros/s/x/exec' }, respondWith });
   assert.equal(intercepted, false);
+});
+
+test('activate keeps x-punkt-proofs and the current shell cache, deletes others', async () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'sw.js'), 'utf8');
+  const current = src.match(/const CACHE = '([^']+)'/)[1];
+  const { listeners, deleted } = loadSw(['x-punkt-v1', current, 'x-punkt-proofs']);
+  let done;
+  listeners.activate({ waitUntil: (p) => { done = p; } });
+  await done;
+  assert.deepEqual(deleted, ['x-punkt-v1']);
 });

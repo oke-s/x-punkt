@@ -107,3 +107,9 @@ test('errorMessage knows the approval error codes', async () => {
   assert.equal(errorMessage('not_allowed'), 'Das darfst du hier nicht.');
   assert.equal(errorMessage('already_decided'), 'Darüber wurde schon entschieden.');
 });
+
+test('errorMessage knows the proof error codes', async () => {
+  const { errorMessage } = await load();
+  assert.equal(errorMessage('too_large'), 'Das Bild ist zu groß.');
+  assert.equal(errorMessage('too_many_proofs'), 'Mehr als 5 Bilder pro Punkt gehen nicht.');
+});

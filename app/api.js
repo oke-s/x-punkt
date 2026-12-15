@@ -1,5 +1,6 @@
 import { API_URL } from './config.js';
 import { clearCache } from './cache.js';
+import { clearProofCache } from './proofs.js';
 
 export class ApiError extends Error {
   constructor(code) {
@@ -20,6 +21,7 @@ export function logout() {
   localStorage.removeItem('xp_token');
   localStorage.removeItem('xp_user');
   clearCache(localStorage); // gespeicherte Daten gehören zur Sitzung
+  clearProofCache({ caches: globalThis.caches, storage: localStorage });
 }
 
 export async function call(action, params = {}) {
@@ -50,6 +52,7 @@ export async function call(action, params = {}) {
 export async function login(username, password) {
   const data = await call('login', { username, password });
   clearCache(localStorage);
+  await clearProofCache({ caches: globalThis.caches, storage: localStorage });
   localStorage.setItem('xp_token', data.token);
   localStorage.setItem('xp_user', data.username);
   return data;
