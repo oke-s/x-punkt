@@ -72,12 +72,86 @@ function actionCreateCategory(body, store, deps, me) {
   return ok({ ...category, label: labelOf(name) });
 }
 
+const MAX_AMOUNT = 1000;
+const MAX_REASON = 140;
+
+function parseAmount(raw) {
+  let n;
+  if (typeof raw === 'number') n = raw;
+  else if (typeof raw === 'string' && /^\s*[+-]?\d+\s*$/.test(raw)) n = Number(raw);
+  else return null;
+  if (!Number.isInteger(n) || n === 0 || Math.abs(n) > MAX_AMOUNT) return null;
+  return n;
+}
+
+function computeRanking(usernames, points) {
+  const totals = {};
+  usernames.forEach((u) => { totals[u] = 0; });
+  points.forEach((p) => {
+    if (Object.prototype.hasOwnProperty.call(totals, p.to_user)) totals[p.to_user] += Number(p.amount) || 0;
+  });
+  const rows = usernames
+    .map((username) => ({ username, points: totals[username] }))
+    .sort((a, b) => b.points - a.points || a.username.localeCompare(b.username, 'de', { sensitivity: 'base' }));
+  // Wettkampf-Ranking: Rang = 1 + Anzahl der Personen mit mehr Punkten (1, 1, 3).
+  return rows.map((r) => ({
+    rank: 1 + rows.filter((o) => o.points > r.points).length,
+    username: r.username,
+    points: r.points,
+  }));
+}
+
+function findCategory(store, id) {
+  const wanted = String(id == null ? '' : id);
+  return store.getCategories().find((c) => String(c.id) === wanted) || null;
+}
+
+function actionAddPoints(body, store, deps, me) {
+  const category = findCategory(store, body.categoryId);
+  if (!category) return fail('not_found');
+  const to = findUser(store, body.to);
+  if (!to) return fail('invalid_input');
+  const amount = parseAmount(body.amount);
+  if (amount === null) return fail('invalid_input');
+  const reason = String(body.reason == null ? '' : body.reason).trim();
+  if (reason.length > MAX_REASON) return fail('invalid_input');
+  const point = {
+    id: deps.uuid(),
+    category_id: category.id,
+    from_user: me.username,
+    to_user: to.username,
+    amount,
+    reason,
+    created_at: deps.now(),
+  };
+  store.addPoint(point);
+  return ok(point);
+}
+
+function actionGetCategory(body, store) {
+  const category = findCategory(store, body.id);
+  if (!category) return fail('not_found');
+  const points = store.getPoints().filter((p) => String(p.category_id) === String(category.id));
+  const usernames = store.getUsers().map((u) => u.username);
+  const history = points
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => (a.p.created_at < b.p.created_at ? 1 : a.p.created_at > b.p.created_at ? -1 : b.i - a.i))
+    .map(({ p }) => ({ from: p.from_user, to: p.to_user, amount: Number(p.amount), reason: p.reason || '', created_at: p.created_at }));
+  return ok({
+    category: { id: category.id, name: category.name, label: labelOf(category.name) },
+    ranking: computeRanking(usernames, points),
+    history,
+  });
+}
+
 // name -> [handler, needsAuth, writes]
 const ACTIONS = {
   login: [actionLogin, false, true],
   listUsers: [actionListUsers, true, false],
   listCategories: [actionListCategories, true, false],
   createCategory: [actionCreateCategory, true, true],
+  addPoints: [actionAddPoints, true, true],
+  getCategory: [actionGetCategory, true, false],
 };
 
 function ok(data) {
@@ -108,4 +182,4 @@ function handleRequest(body, store, deps) {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { handleRequest };
+if (typeof module !== 'undefined') module.exports = { handleRequest, computeRanking };
