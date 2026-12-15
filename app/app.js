@@ -1,5 +1,5 @@
 import { call, login, logout, isLoggedIn, currentUser, ApiError } from './api.js';
-import { escapeHtml, errorMessage, formatAmount, formatHistoryLine, formatRelativeDate } from './format.js';
+import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial } from './format.js';
 import { readCache, writeCache, loadWithCache } from './cache.js';
 import { applyPending } from './optimistic.js';
 
@@ -49,6 +49,20 @@ async function busy(button, label, fn) {
   }
 }
 
+// ---------- Bottom-Sheet ----------
+
+function openSheet(innerHtml) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'sheet';
+  dialog.innerHTML = `<button type="button" class="close" aria-label="Schließen">✕</button>${innerHtml}`;
+  document.body.appendChild(dialog);
+  dialog.addEventListener('close', () => dialog.remove());
+  dialog.querySelector('.close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); }); // Tipp auf den Hintergrund
+  dialog.showModal();
+  return dialog;
+}
+
 // ---------- Login ----------
 
 function renderLogin() {
@@ -56,8 +70,9 @@ function renderLogin() {
   view.innerHTML = `
     <section class="login">
       <h1>X<span>-Punkt</span></h1>
+      <p class="tagline">Ranglisten für dich und deine Freunde</p>
       ${notice ? `<p class="notice">${escapeHtml(notice)}</p>` : ''}
-      <form class="card stack" id="login-form">
+      <form class="stack" id="login-form">
         <div><label for="u">Nutzername</label><input id="u" name="username" autocomplete="username" autocapitalize="none" required></div>
         <div><label for="p">Passwort</label><input id="p" name="password" type="password" autocomplete="current-password" required></div>
         <button class="btn block" type="submit">Einloggen</button>
@@ -81,45 +96,18 @@ function renderLogin() {
 
 // ---------- Startseite: Kategorien ----------
 
+const SUGGESTIONS = ['Bier', 'Pünktlichkeit', 'Sport', 'Kochen', 'Ausreden'];
+
 async function renderHome() {
   const id = ++renderId;
   view.innerHTML = `
     <h1>Kategorien</h1>
-    <p class="error" id="flash"></p>
+    <p id="flash"></p>
     <p class="status" id="status" hidden></p>
     <div id="cats"><p class="loading">Lade …</p></div>
-    <h2>Neue Kategorie</h2>
-    <form class="card" id="new-cat">
-      <div class="row">
-        <input name="name" maxlength="40" placeholder="z. B. Bier" aria-label="Name der Kategorie" required>
-        <button class="btn" type="submit">Anlegen</button>
-      </div>
-      <p class="muted" id="cat-preview" style="margin:8px 0 0"></p>
-      <p class="error" id="cat-error"></p>
-    </form>`;
-
+    <div class="actions-bottom"><button class="btn soft block" id="new-cat">＋ Kategorie erstellen</button></div>`;
   showFlash();
-  const form = document.getElementById('new-cat');
-  const preview = document.getElementById('cat-preview');
-  form.name.addEventListener('input', () => {
-    const n = form.name.value.trim().replace(/-punkt$/i, '').trim();
-    preview.textContent = n ? `Punkte heißen dann „${n}-Punkt“.` : '';
-  });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const errEl = document.getElementById('cat-error');
-    errEl.textContent = '';
-    try {
-      const cat = await busy(form.querySelector('button'), '…', () => call('createCategory', { name: form.name.value }));
-      const cats = readCache(store, 'cats');
-      if (cats) {
-        writeCache(store, 'cats', [...cats, cat].sort((a, b) => a.name.localeCompare(b.name, 'de')));
-      }
-      location.hash = `#/k/${encodeURIComponent(cat.id)}`;
-    } catch (err) {
-      errEl.textContent = errText(err);
-    }
-  });
+  document.getElementById('new-cat').addEventListener('click', openNewCategory);
 
   await loadWithCache({
     storage: store,
@@ -129,9 +117,14 @@ async function renderHome() {
     onData: (cats, { stale }) => {
       document.getElementById('cats').innerHTML = cats.length
         ? `<ul class="list">${cats
-            .map((c) => `<li><a href="#/k/${encodeURIComponent(c.id)}">${escapeHtml(c.label)}</a></li>`)
+            .map(
+              (c) => `<li><a class="item" href="#/k/${encodeURIComponent(c.id)}">
+                <span class="tile">${escapeHtml(initial(c.name))}</span>
+                <span class="main">${escapeHtml(c.label)}</span>
+                <span class="chev">›</span></a></li>`
+            )
             .join('')}</ul>`
-        : '<p class="muted">Noch keine Kategorien – leg unten die erste an.</p>';
+        : '<p class="empty">Noch keine Kategorien – erstell die erste.</p>';
       setStatus(stale ? 'aktualisiere …' : '');
     },
     onError: (err, { hadCache }) => {
@@ -141,14 +134,56 @@ async function renderHome() {
   });
 }
 
-// ---------- Kategorie: Rangliste, Verlauf, Vergabe ----------
+function openNewCategory() {
+  const sheet = openSheet(`
+    <form id="cat-form">
+      <h2>Wie soll die Kategorie heißen?</h2>
+      <div class="row-input" style="display:flex;gap:10px;align-items:center">
+        <span class="tile" id="cat-tile">?</span>
+        <input name="name" maxlength="40" placeholder="Name der Kategorie" aria-label="Name der Kategorie" required>
+      </div>
+      <p class="muted" id="cat-preview" style="margin:10px 4px 14px;min-height:1.2em"></p>
+      <div class="chips">${SUGGESTIONS.map((s) => `<button type="button" class="chip" data-name="${escapeHtml(s)}">${escapeHtml(s)}</button>`).join('')}</div>
+      <p class="error" id="cat-error"></p>
+      <button class="btn block" type="submit">Erstellen</button>
+    </form>`);
+  const form = sheet.querySelector('form');
+  const update = () => {
+    const n = form.name.value.trim().replace(/-punkt$/i, '').trim();
+    sheet.querySelector('#cat-preview').textContent = n ? `Punkte heißen dann „${n}-Punkt“.` : '';
+    sheet.querySelector('#cat-tile').textContent = n ? initial(n) : '?';
+  };
+  form.name.addEventListener('input', update);
+  sheet.querySelectorAll('[data-name]').forEach((b) =>
+    b.addEventListener('click', () => { form.name.value = b.dataset.name; update(); form.name.focus(); })
+  );
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = sheet.querySelector('#cat-error');
+    errEl.textContent = '';
+    try {
+      const cat = await busy(form.querySelector('[type=submit]'), 'Einen Moment …', () =>
+        call('createCategory', { name: form.name.value })
+      );
+      const cats = readCache(store, 'cats');
+      if (cats) {
+        writeCache(store, 'cats', [...cats, cat].sort((a, b) => a.name.localeCompare(b.name, 'de')));
+      }
+      sheet.close();
+      location.hash = `#/k/${encodeURIComponent(cat.id)}`;
+    } catch (err) {
+      errEl.textContent = errText(err);
+    }
+  });
+}
 
-const BACK = '<a class="back" href="#/">‹ Alle Kategorien</a>';
+// ---------- Kategorie: Rangliste, Verlauf, Vergabe ----------
 
 async function renderCategory(categoryId) {
   const id = ++renderId;
   shown = null;
-  view.innerHTML = `${BACK}<p class="error" id="flash"></p><p class="status" id="status" hidden></p>
+  view.innerHTML = `<a class="back" href="#/">‹ Zurück</a>
+    <p id="flash"></p><p class="status" id="status" hidden></p>
     <div id="cat-body"><p class="loading">Lade …</p></div>`;
   showFlash();
   loadUsers();
@@ -176,38 +211,63 @@ function showFlash() {
   flash = '';
 }
 
+function historyItem(h, label, me) {
+  const amtClass = h.amount > 0 ? 'pos' : 'neg';
+  const sub = h.reason ? escapeHtml(h.reason) : `${escapeHtml(h.from)} hat ${escapeHtml(label)} vergeben`;
+  return `<li class="${h.pending ? 'pending' : ''}">
+    <span class="avatar ${h.to === me ? 'me' : ''}">${escapeHtml(initial(h.to))}</span>
+    <div class="main">
+      <div class="who">${escapeHtml(h.from)} → ${escapeHtml(h.to)}</div>
+      <div class="why">${sub}</div>
+    </div>
+    <div class="side">
+      <div class="amt ${amtClass}">${formatAmount(h.amount)}</div>
+      ${
+        h.pending
+          ? '<time>wird gespeichert …</time>'
+          : `<time datetime="${escapeHtml(h.created_at)}">${escapeHtml(formatTime(h.created_at))}</time>`
+      }
+    </div></li>`;
+}
+
 function drawCategory() {
   const body = document.getElementById('cat-body');
   if (!shown || !body) return;
   const me = currentUser();
   const data = applyPending(shown.data, pendingByCat.get(shown.categoryId) || []);
   const { category, ranking, history } = data;
-  const now = new Date().toISOString();
+  const mine = ranking.find((r) => r.username === me);
+  const groups = groupByDay(history);
   body.innerHTML = `
-    <h1>${escapeHtml(category.label)}</h1>
-    <table class="ranking"><tbody>
+    <div class="hero"><span class="tile big">${escapeHtml(initial(category.name))}</span><h1>${escapeHtml(category.label)}</h1></div>
+    <div class="stats">
+      <div class="card stat"><span>Deine ${escapeHtml(category.label)}e</span><b>${String(mine ? mine.points : 0).replace("-", "−")}</b></div>
+      <div class="card stat"><span>Dein Platz</span><b>${mine ? `${mine.rank}.` : '–'} <small class="muted" style="font-size:.9rem">von ${ranking.length}</small></b></div>
+    </div>
+    <h2>Rangliste</h2>
+    <ol class="ranking">
       ${ranking
         .map(
-          (r) => `<tr class="${r.username === me ? 'mine' : ''}">
-            <td class="rank">${r.rank}.</td><td>${escapeHtml(r.username)}</td><td class="pts">${r.points}</td></tr>`
+          (r) => `<li class="${r.username === me ? 'mine' : ''}">
+            <span class="rank">${r.rank}.</span>
+            <span class="avatar ${r.username === me ? 'me' : ''}">${escapeHtml(initial(r.username))}</span>
+            <span class="name">${escapeHtml(r.username)}</span>
+            <span class="pts">${String(r.points).replace("-", "−")}</span></li>`
         )
         .join('')}
-    </tbody></table>
-    <p><button class="btn block" id="give" ${usersCache ? '' : 'disabled'}>+ ${escapeHtml(category.label)} vergeben</button></p>
+    </ol>
     <h2>Verlauf</h2>
     ${
-      history.length
-        ? `<ul class="history">${history
-            .map((h) =>
-              h.pending
-                ? `<li class="pending">${formatHistoryLine(h, category.label)}<time>wird gespeichert …</time></li>`
-                : `<li>${formatHistoryLine(h, category.label)}<time datetime="${escapeHtml(h.created_at)}">${escapeHtml(
-                    formatRelativeDate(h.created_at, now)
-                  )}</time></li>`
+      groups.length
+        ? groups
+            .map(
+              (g) => `<p class="day">${escapeHtml(g.label)}</p>
+                <ul class="history">${g.items.map((h) => historyItem(h, category.label, me)).join('')}</ul>`
             )
-            .join('')}</ul>`
-        : '<p class="muted">Noch keine Punkte vergeben.</p>'
-    }`;
+            .join('')
+        : '<p class="empty">Noch keine Punkte vergeben.</p>'
+    }
+    <button class="fab" id="give" ${usersCache ? '' : 'disabled'}>＋ ${escapeHtml(category.label)} vergeben</button>`;
   document.getElementById('give').addEventListener('click', () => openGiveDialog(category));
 }
 
@@ -227,54 +287,66 @@ function loadUsers() {
 
 function openGiveDialog(category) {
   const last = localStorage.getItem('xp_last_to');
-  const dialog = document.createElement('dialog');
-  dialog.innerHTML = `
-    <form method="dialog" class="stack" id="give-form">
-      <h2 style="margin-top:0;color:inherit">${escapeHtml(category.label)} vergeben</h2>
-      <div><label for="g-to">An</label>
-        <select id="g-to" name="to">${usersCache
-          .map((u) => `<option value="${escapeHtml(u)}" ${u === last ? 'selected' : ''}>${escapeHtml(u)}</option>`)
-          .join('')}</select></div>
-      <div><label for="g-amount">Anzahl</label>
-        <input id="g-amount" name="amount" type="number" inputmode="numeric" step="1" min="-1000" max="1000" value="1" required></div>
-      <div class="quick">
-        <button type="button" data-set="-1">−1</button>
-        <button type="button" data-set="1">+1</button>
-        <button type="button" data-set="5">+5</button>
-      </div>
-      <div><label for="g-reason">Grund (optional)</label><input id="g-reason" name="reason" maxlength="140"></div>
+  const preselect = usersCache.includes(last) ? last : usersCache[0];
+  const sheet = openSheet(`
+    <form id="give-form" class="stack">
+      <h2>${escapeHtml(category.label)} vergeben</h2>
+      <div><label>An wen?</label>
+        <div class="chips">${usersCache
+          .map(
+            (u) => `<label class="chip"><input type="radio" name="to" value="${escapeHtml(u)}" ${u === preselect ? 'checked' : ''}>${escapeHtml(u)}</label>`
+          )
+          .join('')}</div></div>
+      <div><label for="g-amount">Wie viele?</label>
+        <div class="amount">
+          <button type="button" class="step" data-add="-1" aria-label="eins weniger">−</button>
+          <input id="g-amount" name="amount" type="number" inputmode="numeric" step="1" min="-1000" max="1000" value="1" required>
+          <button type="button" class="step" data-add="1" aria-label="eins mehr">+</button>
+        </div>
+        <div class="quick">
+          <button type="button" data-set="-1">−1</button>
+          <button type="button" data-set="1">+1</button>
+          <button type="button" data-set="5">+5</button>
+          <button type="button" data-set="10">+10</button>
+        </div></div>
+      <div><label for="g-reason">Wofür? (optional)</label><input id="g-reason" name="reason" maxlength="140" placeholder="z. B. Runde geschmissen"></div>
       <p class="error" id="g-error"></p>
-      <div class="actions">
-        <button type="button" class="btn secondary" id="g-cancel">Abbrechen</button>
-        <button type="submit" class="btn" id="g-save">Speichern</button>
-      </div>
-    </form>`;
-  document.body.appendChild(dialog);
-  dialog.addEventListener('close', () => dialog.remove());
-  const form = dialog.querySelector('form');
-  dialog.querySelectorAll('[data-set]').forEach((b) =>
+      <button type="submit" class="btn block" id="g-save">Vergeben</button>
+    </form>`);
+  const form = sheet.querySelector('form');
+  sheet.querySelectorAll('[data-set]').forEach((b) =>
     b.addEventListener('click', () => { form.amount.value = b.dataset.set; })
   );
-  dialog.querySelector('#g-cancel').addEventListener('click', () => dialog.close());
+  sheet.querySelectorAll('[data-add]').forEach((b) =>
+    b.addEventListener('click', () => {
+      let v = (parseInt(form.amount.value, 10) || 0) + Number(b.dataset.add);
+      if (v === 0) v += Number(b.dataset.add); // 0 überspringen
+      form.amount.value = Math.max(-1000, Math.min(1000, v));
+    })
+  );
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const amount = Number(form.amount.value);
     if (!form.amount.value.trim() || !Number.isInteger(amount) || amount === 0 || Math.abs(amount) > 1000) {
-      dialog.querySelector('#g-error').textContent = 'Bitte eine ganze Zahl zwischen −1000 und 1000, ungleich 0.';
+      sheet.querySelector('#g-error').textContent = 'Bitte eine ganze Zahl zwischen −1000 und 1000, ungleich 0.';
+      return;
+    }
+    const to = form.querySelector('input[name=to]:checked');
+    if (!to) {
+      sheet.querySelector('#g-error').textContent = 'Bitte auswählen, an wen.';
       return;
     }
     const entry = {
       from: currentUser(),
-      to: form.to.value,
+      to: to.value,
       amount,
       reason: form.reason.value.trim(),
       created_at: new Date().toISOString(),
     };
     localStorage.setItem('xp_last_to', entry.to);
-    dialog.close();
+    sheet.close();
     savePoints(category.id, entry);
   });
-  dialog.showModal();
 }
 
 // Sofort anzeigen, im Hintergrund speichern; bei Fehler wieder entfernen und melden.
@@ -329,7 +401,9 @@ function route() {
     return renderLogin();
   }
   topbar.hidden = false;
-  document.getElementById('me').textContent = currentUser();
+  const meEl = document.getElementById('me');
+  meEl.textContent = currentUser();
+  meEl.dataset.initial = initial(currentUser());
   const m = location.hash.match(/^#\/k\/(.+)$/);
   if (m) return renderCategory(decodeURIComponent(m[1]));
   return renderHome();

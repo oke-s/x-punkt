@@ -52,3 +52,40 @@ test('errorMessage covers all codes', async () => {
   }
   assert.ok(errorMessage('irgendwas'));
 });
+
+// Lokale Zeit bauen, damit die Tests in jeder Zeitzone gelten.
+const local = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min).toISOString();
+
+test('dayLabel: Heute, Gestern, sonst TT.MM.JJJJ (Kalendertage, lokal)', async () => {
+  const { dayLabel } = await load();
+  const now = local(2026, 12, 15, 0, 30);
+  assert.equal(dayLabel(local(2026, 12, 15, 0, 5), now), 'Heute');
+  assert.equal(dayLabel(local(2026, 12, 14, 23, 50), now), 'Gestern');
+  assert.equal(dayLabel(local(2026, 12, 13, 9), now), '13.12.2026');
+});
+
+test('formatTime gives local HH:MM', async () => {
+  const { formatTime } = await load();
+  assert.equal(formatTime(local(2026, 12, 15, 9, 5)), '09:05');
+});
+
+test('groupByDay keeps order and starts a new group when the day changes', async () => {
+  const { groupByDay } = await load();
+  const now = local(2026, 12, 15, 18);
+  const a = { created_at: local(2026, 12, 15, 17) };
+  const b = { created_at: local(2026, 12, 15, 8) };
+  const c = { created_at: local(2026, 12, 10, 8) };
+  assert.deepEqual(groupByDay([a, b, c], now), [
+    { label: 'Heute', items: [a, b] },
+    { label: '10.12.2026', items: [c] },
+  ]);
+  assert.deepEqual(groupByDay([], now), []);
+});
+
+test('initial: first letter uppercased, escaped-safe input, fallback ?', async () => {
+  const { initial } = await load();
+  assert.equal(initial(' anna'), 'A');
+  assert.equal(initial('ölf'), 'Ö');
+  assert.equal(initial(''), '?');
+  assert.equal(initial('😀 Spaß'), '😀');
+});

@@ -28,6 +28,45 @@ export function formatRelativeDate(iso, nowIso = new Date().toISOString()) {
   return `${dd}.${mm}.${then.getFullYear()}`;
 }
 
+function pad(n) {
+  return String(n).padStart(2, '0');
+}
+
+function dayKey(d) {
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+export function dayLabel(iso, nowIso = new Date().toISOString()) {
+  const d = new Date(iso);
+  const now = new Date(nowIso);
+  if (dayKey(d) === dayKey(now)) return 'Heute';
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  if (dayKey(d) === dayKey(y)) return 'Gestern';
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+}
+
+export function formatTime(iso) {
+  const d = new Date(iso);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function groupByDay(entries, nowIso = new Date().toISOString()) {
+  const groups = [];
+  for (const e of entries) {
+    const label = dayLabel(e.created_at, nowIso);
+    const last = groups[groups.length - 1];
+    if (last && last.label === label) last.items.push(e);
+    else groups.push({ label, items: [e] });
+  }
+  return groups;
+}
+
+export function initial(name) {
+  const first = [...String(name == null ? '' : name).trim()][0];
+  return first ? first.toLocaleUpperCase('de') : '?';
+}
+
 const MESSAGES = {
   bad_login: 'Nutzername oder Passwort falsch.',
   unauthorized: 'Bitte erneut einloggen.',
