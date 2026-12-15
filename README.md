@@ -1,0 +1,66 @@
+# X-Punkt
+
+Ranglisten für dich und deine Freunde. Jeder kann Kategorien anlegen (z. B. „Bier“) und jedem, auch sich selbst, **Bier-Punkte** geben, positiv oder negativ. Pro Kategorie gibt es eine Rangliste und einen Verlauf.
+
+- **Frontend:** statische Web-App (PWA) in `app/`, kostenlos auf GitHub Pages
+- **Backend:** ein Google Sheet von dir plus ein kleines Apps Script (`backend/`), das Login und Schreibzugriffe prüft. Das Sheet selbst bleibt privat.
+
+## Einrichtung (einmalig, ca. 15 Minuten)
+
+### 1. Google Sheet + Skript
+
+1. Lege in Google Drive ein neues Google Sheet an, z. B. „X-Punkt“.
+2. Öffne im Sheet **Erweiterungen → Apps Script**.
+3. Lege dort drei Skriptdateien an (**+ → Skript**) und kopiere jeweils den ganzen Inhalt hinein:
+   - `logic` ← `backend/logic.js`
+   - `sheetStore` ← `backend/sheetStore.js`
+   - `Code` ← `backend/Code.js` (die vorhandene `Code.gs` ersetzen)
+4. Speichern. Wähle oben die Funktion **`setupSheets`** und klicke **Ausführen**. Erteile beim ersten Mal die Berechtigung („Erweitert → zu X-Punkt wechseln“, denn das Skript ist dein eigenes).
+   Danach hat das Sheet die Blätter **Nutzer**, **Kategorien** und **Punkte**.
+5. Trage im Blatt **Nutzer** pro Person den `username` und ein Startpasswort in `password` ein. Die anderen Spalten bleiben leer.
+   Beim ersten Login wird das Passwort automatisch durch einen Hash ersetzt, sodass es danach niemand mehr lesen kann, auch du nicht.
+6. Klicke auf **Bereitstellen → Neue Bereitstellung**, Typ **Web-App**:
+   - *Ausführen als:* **Ich**
+   - *Zugriff:* **Jeder**
+
+   Kopiere danach die **Web-App-URL** (endet auf `/exec`).
+
+### 2. App veröffentlichen
+
+1. Trage die URL in `app/config.js` bei `API_URL` ein.
+2. Lege ein GitHub-Repository an und pushe dieses Projekt auf `main`. (Pages ist im kostenlosen Plan nur für öffentliche Repos verfügbar. Das ist unkritisch, denn das Repo enthält keine Passwörter. Die Skript-URL allein nützt niemandem ohne Login.)
+3. Wähle im Repo unter **Settings → Pages → Source** die Option **GitHub Actions**.
+4. Nach dem nächsten Push steht die App unter `https://<dein-name>.github.io/<repo>/`.
+
+### 3. Aufs Handy
+
+Öffne die Seite und wähle **Teilen → Zum Home-Bildschirm** (iPhone) bzw. **⋮ → App installieren** (Android).
+
+## Verwaltung im Sheet
+
+| Was | So geht's |
+|---|---|
+| Person hinzufügen | Neue Zeile in **Nutzer** mit `username` + `password` |
+| Passwort zurücksetzen | In der Zeile `salt` und `hash` leeren, neues `password` eintragen |
+| Person überall abmelden | Zelle `token` leeren |
+| Punkte korrigieren | Zeile in **Punkte** löschen oder `amount` ändern |
+| Kategorie umbenennen/löschen | Zeile in **Kategorien** ändern bzw. löschen (Punkte der Kategorie dann ebenfalls löschen) |
+
+**Wichtig:** Nach Änderungen am *Skript* musst du unter **Bereitstellen → Bereitstellungen verwalten → Bearbeiten → Version: Neue Version** neu bereitstellen, sonst läuft die alte Version weiter. Änderungen an den *Daten* im Sheet wirken sofort.
+
+## Entwicklung
+
+Benötigt Node 18+ (keine weiteren Abhängigkeiten).
+
+```bash
+npm test      # alle Tests
+npm run dev   # lokaler Server auf http://localhost:8787 mit Testnutzern Anna/Ben/Carla (Passwort "test")
+```
+
+Der Dev-Server nutzt dieselbe Logik wie das Apps Script, aber mit In-Memory-Daten, die beim Neustart verloren gehen.
+
+## Regeln
+
+- Punkte: ganze Zahl ungleich 0, höchstens ±1000 pro Vergabe; Grund optional, bis 140 Zeichen
+- Kategorienamen: 1–40 Zeichen; Groß-/Kleinschreibung zählt bei Duplikaten nicht; aus „Bier-Punkt“ wird „Bier“
+- Nutzernamen beim Login: Groß-/Kleinschreibung egal
