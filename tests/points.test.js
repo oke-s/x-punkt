@@ -14,14 +14,20 @@ function setup() {
   for (const u of ['Anna', 'Ben', 'Carla']) tokens[u] = loginAs(store, deps, u, 'pw');
   const as = (user) => (action, params = {}) => handleRequest({ action, token: tokens[user], ...params }, store, deps);
   const bier = as('Anna')('createCategory', { name: 'Bier' }).data.id;
-  return { store, deps, as, bier };
+  // Vergabe + Bestätigung durch eine unbeteiligte Person
+  const give = (from, to, amount, params = {}) => {
+    const res = as(from)('addPoints', { categoryId: bier, to, amount, ...params });
+    if (!res.ok) return res;
+    const judge = ['Anna', 'Ben', 'Carla'].find((u) => u !== from && u !== to);
+    return as(judge)('decidePoint', { id: res.data.id, decision: 'approve' });
+  };
+  return { store, deps, as, bier, give };
 }
 
-test('give points to others and self', () => {
-  const { as, bier } = setup();
-  assert.equal(as('Anna')('addPoints', { categoryId: bier, to: 'Ben', amount: 3 }).ok, true);
-  assert.equal(as('Anna')('addPoints', { categoryId: bier, to: 'Anna', amount: 1 }).ok, true);
-  assert.equal(as('Ben')('addPoints', { categoryId: bier, to: 'Anna', amount: -2 }).ok, true);
+test('approved points count in the ranking', () => {
+  const { as, bier, give } = setup();
+  assert.equal(give('Anna', 'Ben', 3).ok, true);
+  assert.equal(give('Ben', 'Anna', -1).ok, true);
   const res = as('Carla')('getCategory', { id: bier });
   assert.deepEqual(res.data.category, { id: bier, name: 'Bier', label: 'Bier-Punkt' });
   assert.deepEqual(res.data.ranking, [
@@ -48,10 +54,10 @@ test('ranking ignores points to removed users', () => {
 });
 
 test('history newest first', () => {
-  const { as, bier } = setup();
-  as('Anna')('addPoints', { categoryId: bier, to: 'Ben', amount: 1, reason: 'eins' });
-  as('Ben')('addPoints', { categoryId: bier, to: 'Carla', amount: -2, reason: 'zwei' });
-  as('Carla')('addPoints', { categoryId: bier, to: 'Anna', amount: 3 });
+  const { as, bier, give } = setup();
+  give('Anna', 'Ben', 1, { reason: 'eins' });
+  give('Ben', 'Carla', -2, { reason: 'zwei' });
+  give('Carla', 'Anna', 3);
   const history = as('Anna')('getCategory', { id: bier }).data.history;
   assert.deepEqual(
     history.map(({ from, to, amount, reason }) => ({ from, to, amount, reason })),
@@ -65,11 +71,15 @@ test('history newest first', () => {
 });
 
 test('history with equal timestamps is reverse insertion order', () => {
-  const store = createMemoryStore({ users: [{ username: 'Anna', password: 'pw' }] });
+  const t = '2026-12-15T12:00:00.000Z';
+  const store = createMemoryStore({
+    users: [{ username: 'Anna', password: 'pw' }],
+    categories: [{ id: 'c1', name: 'X', created_by: 'Anna', created_at: t }],
+    points: [1, 2, 3].map((amount) => ({ id: 'p' + amount, category_id: 'c1', from_user: 'Anna', to_user: 'Anna', amount, reason: '', created_at: t })),
+  });
   const deps = makeDeps();
   const token = loginAs(store, deps, 'Anna', 'pw');
-  const id = handleRequest({ action: 'createCategory', token, name: 'X' }, store, deps).data.id;
-  for (const amount of [1, 2, 3]) handleRequest({ action: 'addPoints', token, categoryId: id, to: 'Anna', amount }, store, deps);
+  const id = 'c1';
   const history = handleRequest({ action: 'getCategory', token, id }, store, deps).data.history;
   assert.deepEqual(history.map((h) => h.amount), [3, 2, 1]);
 });

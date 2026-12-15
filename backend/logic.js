@@ -54,11 +54,30 @@ function cleanCategoryName(raw) {
   return String(raw == null ? '' : raw).trim().replace(/-punkt$/i, '').trim();
 }
 
-function actionListCategories(body, store) {
+const OPEN = 'offen';
+const APPROVED = 'bestätigt';
+
+// Leerer Status = Vergabe von vor der Bestätigungspflicht: gilt als bestätigt.
+function isCounted(p) {
+  return !p.status || p.status === APPROVED;
+}
+
+function isInvolved(p, username) {
+  return normName(p.from_user) === normName(username) || normName(p.to_user) === normName(username);
+}
+
+function actionListCategories(body, store, deps, me) {
+  const open = store.getPoints().filter((p) => p.status === OPEN && !isInvolved(p, me.username));
   return ok(
     store
       .getCategories()
-      .map((c) => ({ id: c.id, name: c.name, label: labelOf(c.name), created_by: c.created_by }))
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        label: labelOf(c.name),
+        created_by: c.created_by,
+        openForMe: open.filter((p) => String(p.category_id) === String(c.id)).length,
+      }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }))
   );
 }
@@ -111,6 +130,7 @@ function actionAddPoints(body, store, deps, me) {
   if (!category) return fail('not_found');
   const to = findUser(store, body.to);
   if (!to) return fail('invalid_input');
+  if (normName(to.username) === normName(me.username)) return fail('self_points');
   const amount = parseAmount(body.amount);
   if (amount === null) return fail('invalid_input');
   const reason = String(body.reason == null ? '' : body.reason).trim();
@@ -123,24 +143,68 @@ function actionAddPoints(body, store, deps, me) {
     amount,
     reason,
     created_at: deps.now(),
+    status: OPEN,
+    decided_by: '',
+    decided_at: '',
   };
   store.addPoint(point);
   return ok(point);
 }
 
-function actionGetCategory(body, store) {
-  const category = findCategory(store, body.id);
-  if (!category) return fail('not_found');
-  const points = store.getPoints().filter((p) => String(p.category_id) === String(category.id));
-  const usernames = store.getUsers().map((u) => u.username);
-  const history = points
+function findPoint(store, id) {
+  const wanted = String(id == null ? '' : id);
+  if (!wanted) return null;
+  return store.getPoints().find((p) => String(p.id) === wanted) || null;
+}
+
+function decide(store, deps, me, point, status) {
+  const fields = { status, decided_by: me.username, decided_at: deps.now() };
+  store.updatePoint(point.id, fields);
+  return ok({ ...point, ...fields });
+}
+
+function actionDecidePoint(body, store, deps, me) {
+  const status = body.decision === 'approve' ? APPROVED : body.decision === 'reject' ? 'abgelehnt' : null;
+  if (!status) return fail('invalid_input');
+  const point = findPoint(store, body.id);
+  if (!point) return fail('not_found');
+  if (point.status !== OPEN) return fail('already_decided');
+  if (isInvolved(point, me.username)) return fail('not_allowed');
+  return decide(store, deps, me, point, status);
+}
+
+function actionWithdrawPoint(body, store, deps, me) {
+  const point = findPoint(store, body.id);
+  if (!point) return fail('not_found');
+  if (point.status !== OPEN) return fail('already_decided');
+  if (normName(point.from_user) !== normName(me.username)) return fail('not_allowed');
+  return decide(store, deps, me, point, 'zurückgezogen');
+}
+
+function newestFirst(points) {
+  return points
     .map((p, i) => ({ p, i }))
     .sort((a, b) => (a.p.created_at < b.p.created_at ? 1 : a.p.created_at > b.p.created_at ? -1 : b.i - a.i))
-    .map(({ p }) => ({ from: p.from_user, to: p.to_user, amount: Number(p.amount), reason: p.reason || '', created_at: p.created_at }));
+    .map(({ p }) => p);
+}
+
+function actionGetCategory(body, store, deps, me) {
+  const category = findCategory(store, body.id);
+  if (!category) return fail('not_found');
+  const all = store.getPoints().filter((p) => String(p.category_id) === String(category.id));
+  const counted = all.filter(isCounted);
+  const usernames = store.getUsers().map((u) => u.username);
+  const base = (p) => ({ from: p.from_user, to: p.to_user, amount: Number(p.amount), reason: p.reason || '', created_at: p.created_at });
   return ok({
     category: { id: category.id, name: category.name, label: labelOf(category.name) },
-    ranking: computeRanking(usernames, points),
-    history,
+    ranking: computeRanking(usernames, counted),
+    history: newestFirst(counted).map((p) => ({ ...base(p), approved_by: p.decided_by || '' })),
+    open: newestFirst(all.filter((p) => p.status === OPEN)).map((p) => ({
+      id: p.id,
+      ...base(p),
+      canDecide: !isInvolved(p, me.username),
+      canWithdraw: normName(p.from_user) === normName(me.username),
+    })),
   });
 }
 
@@ -152,6 +216,8 @@ const ACTIONS = {
   createCategory: [actionCreateCategory, true, true],
   addPoints: [actionAddPoints, true, true],
   getCategory: [actionGetCategory, true, false],
+  decidePoint: [actionDecidePoint, true, true],
+  withdrawPoint: [actionWithdrawPoint, true, true],
 };
 
 function ok(data) {

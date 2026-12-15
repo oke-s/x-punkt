@@ -3,7 +3,7 @@ function createMemoryStore({ users = [], categories = [], points = [] } = {}) {
   const data = {
     users: users.map((u) => ({ username: '', password: '', salt: '', hash: '', token: '', ...u })),
     categories: categories.map((c) => ({ ...c })),
-    points: points.map((p) => ({ ...p })),
+    points: points.map((p) => ({ status: '', decided_by: '', decided_at: '', ...p })),
   };
   return {
     getUsers: () => data.users.map((u) => ({ ...u })),
@@ -14,7 +14,11 @@ function createMemoryStore({ users = [], categories = [], points = [] } = {}) {
     getCategories: () => data.categories.map((c) => ({ ...c })),
     addCategory: (c) => { data.categories.push({ ...c }); },
     getPoints: () => data.points.map((p) => ({ ...p })),
-    addPoint: (p) => { data.points.push({ ...p }); },
+    addPoint: (p) => { data.points.push({ status: '', decided_by: '', decided_at: '', ...p }); },
+    updatePoint(id, fields) {
+      const point = data.points.find((p) => p.id === id);
+      if (point) Object.assign(point, fields);
+    },
   };
 }
 

@@ -34,7 +34,7 @@ function loadAppsScript(spreadsheet, log = []) {
 const sheets = () => ({
   Nutzer: [['username', 'password', 'salt', 'hash', 'token'], ['Anna', 'geheim', '', '', '']],
   Kategorien: [['id', 'name', 'created_by', 'created_at']],
-  Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at']],
+  Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at', 'status', 'decided_by', 'decided_at']],
 });
 
 test('sha256Hex matches node crypto', () => {
@@ -58,4 +58,35 @@ test('doPost logs in and rejects bad JSON', () => {
   assert.equal(ss.data.Nutzer[1][1], '');
   assert.deepEqual(JSON.parse(ctx.doPost({ postData: { contents: '{kaputt' } }).text), { ok: false, error: 'invalid_input' });
   assert.deepEqual(JSON.parse(ctx.doPost(undefined).text), { ok: false, error: 'invalid_input' });
+});
+
+test('setupSheets adds missing columns to an existing sheet without touching data', () => {
+  const rows = {
+    Nutzer: [['username', 'password', 'salt', 'hash', 'token'], ['Anna', '', 's', 'h', 't']],
+    Kategorien: [['id', 'name', 'created_by', 'created_at']],
+    Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at'], ['p0', 'c1', 'Anna', 'Ben', 3, '', 't0']],
+  };
+  const sheet = (data) => ({
+    getLastRow: () => data.length,
+    getLastColumn: () => Math.max(0, ...data.map((r) => r.length)),
+    getMaxRows: () => 1000,
+    appendRow: (r) => data.push(r.slice()),
+    setFrozenRows() {},
+    getRange: (row, col, nr = 1, nc = 1) => ({
+      getValues: () => data.slice(row - 1, row - 1 + nr).map((r) => Array.from({ length: nc }, (_, j) => (r[col - 1 + j] ?? ''))),
+      setValue: (v) => { data[row - 1][col - 1] = v; },
+      setValues: (vals) => vals.forEach((r, i) => r.forEach((v, j) => { data[row - 1 + i][col - 1 + j] = v; })),
+      setNumberFormat() { return this; },
+    }),
+  });
+  const ss = {
+    getSheetByName: (n) => (rows[n] ? sheet(rows[n]) : null),
+    insertSheet: (n) => { rows[n] = []; return sheet(rows[n]); },
+  };
+  const ctx = loadAppsScript(createFakeSpreadsheet({}));
+  ctx.SpreadsheetApp.getActiveSpreadsheet = () => ss;
+  ctx.setupSheets();
+  assert.deepEqual(rows.Punkte[0], ['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at', 'status', 'decided_by', 'decided_at']);
+  assert.deepEqual(rows.Punkte[1], ['p0', 'c1', 'Anna', 'Ben', 3, '', 't0']);
+  assert.deepEqual(rows.Nutzer[1], ['Anna', '', 's', 'h', 't']);
 });

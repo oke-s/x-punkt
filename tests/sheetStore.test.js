@@ -9,7 +9,7 @@ function emptySheets() {
   return {
     Nutzer: [['token', 'username', 'hash', 'salt', 'password']],
     Kategorien: [['id', 'name', 'created_by', 'created_at']],
-    Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at']],
+    Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at', 'status', 'decided_by', 'decided_at']],
   };
 }
 
@@ -32,11 +32,11 @@ test('updateUser writes the right cells', () => {
 
 test('addPoint appends in header order and amount is a number', () => {
   const sheets = emptySheets();
-  sheets.Punkte.push(['p0', 'c1', 'Anna', 'Ben', '3', 'alt', '2026-01-01T00:00:00.000Z']);
+  sheets.Punkte.push(['p0', 'c1', 'Anna', 'Ben', '3', 'alt', '2026-01-01T00:00:00.000Z', '', '', '']);
   const ss = createFakeSpreadsheet(sheets);
   const store = createSheetStore(ss);
-  store.addPoint({ id: 'p1', category_id: 'c1', from_user: 'Anna', to_user: 'Ben', amount: -2, reason: 'r', created_at: '2026-12-15T12:00:00.000Z' });
-  assert.deepEqual(ss.data.Punkte[2], ['p1', 'c1', 'Anna', 'Ben', -2, 'r', '2026-12-15T12:00:00.000Z']);
+  store.addPoint({ id: 'p1', category_id: 'c1', from_user: 'Anna', to_user: 'Ben', amount: -2, reason: 'r', created_at: '2026-12-15T12:00:00.000Z', status: 'offen' });
+  assert.deepEqual(ss.data.Punkte[2], ['p1', 'c1', 'Anna', 'Ben', -2, 'r', '2026-12-15T12:00:00.000Z', 'offen', '', '']);
   assert.deepEqual(store.getPoints().map((p) => p.amount), [3, -2]);
 });
 
@@ -98,4 +98,21 @@ test('end to end via handleRequest', () => {
   assert.deepEqual(ss.data.Kategorien[1], [cat.data.id, 'Bier', 'Anna', '2026-12-15T12:00:00.000Z']);
   const again = handleRequest({ action: 'login', username: 'Anna', password: 'geheim' }, store, deps);
   assert.equal(again.data.token, login.data.token);
+});
+
+test('updatePoint writes only the given fields of the right row', () => {
+  const sheets = emptySheets();
+  sheets.Punkte.push(['p0', 'c1', 'Anna', 'Ben', '3', '', 't0', '', '', '']);
+  sheets.Punkte.push(['p1', 'c1', 'Anna', 'Ben', '1', '', 't1', 'offen', '', '']);
+  const ss = createFakeSpreadsheet(sheets);
+  createSheetStore(ss).updatePoint('p1', { status: 'bestätigt', decided_by: 'Carla', decided_at: 't2' });
+  assert.deepEqual(ss.data.Punkte[2], ['p1', 'c1', 'Anna', 'Ben', '1', '', 't1', 'bestätigt', 'Carla', 't2']);
+  assert.deepEqual(ss.data.Punkte[1], ['p0', 'c1', 'Anna', 'Ben', '3', '', 't0', '', '', '']);
+});
+
+test('points sheet without status column throws a clear error (would otherwise count open points)', () => {
+  const sheets = emptySheets();
+  sheets.Punkte = [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at']];
+  const store = createSheetStore(createFakeSpreadsheet(sheets));
+  assert.throws(() => store.getPoints(), /status.*setupSheets/s);
 });

@@ -24,7 +24,7 @@ test('create and list', () => {
   const list = call('listCategories');
   assert.deepEqual(list, {
     ok: true,
-    data: [{ id: res.data.id, name: 'Bier', label: 'Bier-Punkt', created_by: 'Anna' }],
+    data: [{ id: res.data.id, name: 'Bier', label: 'Bier-Punkt', created_by: 'Anna', openForMe: 0 }],
   });
 });
 

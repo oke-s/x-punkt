@@ -4,7 +4,8 @@
 const SHEET_COLUMNS = {
   Nutzer: ['username', 'password', 'salt', 'hash', 'token'],
   Kategorien: ['id', 'name', 'created_by', 'created_at'],
-  Punkte: ['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at'],
+  // status: offen | bestätigt | abgelehnt | zurückgezogen; leer = bestätigt (Vergaben von vor der Bestätigungspflicht)
+  Punkte: ['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at', 'status', 'decided_by', 'decided_at'],
 };
 
 function cellToString(v) {
@@ -28,7 +29,7 @@ function createSheetStore(spreadsheet) {
     const col = {};
     SHEET_COLUMNS[name].forEach((key) => {
       const idx = header.indexOf(key);
-      if (idx < 0) throw new Error('Spalte "' + key + '" fehlt im Blatt "' + name + '"');
+      if (idx < 0) throw new Error('Spalte "' + key + '" fehlt im Blatt "' + name + '" – setupSheets() ausführen');
       col[key] = idx;
     });
     return { sheet, values, col };
@@ -53,23 +54,26 @@ function createSheetStore(spreadsheet) {
     sheet.appendRow(row);
   }
 
+  function update(name, keyField, keyValue, fields) {
+    const { sheet, values, col } = table(name);
+    for (let r = 1; r < values.length; r++) {
+      if (cellToString(values[r][col[keyField]]) === keyValue) {
+        Object.keys(fields).forEach((key) => {
+          if (key in col) sheet.getRange(r + 1, col[key] + 1).setValue(toCell(fields[key]));
+        });
+        return;
+      }
+    }
+  }
+
   return {
     getUsers: () => readRows('Nutzer', 'username'),
-    updateUser(username, fields) {
-      const { sheet, values, col } = table('Nutzer');
-      for (let r = 1; r < values.length; r++) {
-        if (cellToString(values[r][col.username]) === username) {
-          Object.keys(fields).forEach((key) => {
-            if (key in col) sheet.getRange(r + 1, col[key] + 1).setValue(toCell(fields[key]));
-          });
-          return;
-        }
-      }
-    },
+    updateUser: (username, fields) => update('Nutzer', 'username', username, fields),
     getCategories: () => readRows('Kategorien', 'id'),
     addCategory: (c) => append('Kategorien', c),
     getPoints: () => readRows('Punkte', 'id').map((p) => ({ ...p, amount: Number(p.amount) || 0 })),
     addPoint: (p) => append('Punkte', p),
+    updatePoint: (id, fields) => update('Punkte', 'id', id, fields),
   };
 }
 

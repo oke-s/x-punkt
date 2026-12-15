@@ -49,9 +49,17 @@ function setupSheets() {
   Object.keys(SHEET_COLUMNS).forEach((name) => {
     let sheet = ss.getSheetByName(name);
     if (!sheet) sheet = ss.insertSheet(name);
-    if (sheet.getLastRow() === 0) sheet.appendRow(SHEET_COLUMNS[name]);
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow(SHEET_COLUMNS[name]);
+    } else {
+      // Fehlende Spalten (z. B. nach einem Update) hinten anfügen; Daten bleiben unberührt.
+      const width = sheet.getLastColumn();
+      const header = sheet.getRange(1, 1, 1, width).getValues()[0].map((h) => String(h).trim());
+      const missing = SHEET_COLUMNS[name].filter((key) => header.indexOf(key) < 0);
+      if (missing.length) sheet.getRange(1, width + 1, 1, missing.length).setValues([missing]);
+    }
     sheet.setFrozenRows(1);
     // Als Text formatieren, damit z. B. Passwort "0123" nicht zur Zahl 123 wird.
-    sheet.getRange(1, 1, sheet.getMaxRows(), SHEET_COLUMNS[name].length).setNumberFormat('@');
+    sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getLastColumn()).setNumberFormat('@');
   });
 }
