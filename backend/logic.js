@@ -44,10 +44,40 @@ function actionListUsers(body, store, deps, me) {
   return ok(store.getUsers().map((u) => u.username));
 }
 
+const MAX_CATEGORY_NAME = 40;
+
+function labelOf(name) {
+  return name + '-Punkt';
+}
+
+function cleanCategoryName(raw) {
+  return String(raw == null ? '' : raw).trim().replace(/-punkt$/i, '').trim();
+}
+
+function actionListCategories(body, store) {
+  return ok(
+    store
+      .getCategories()
+      .map((c) => ({ id: c.id, name: c.name, label: labelOf(c.name), created_by: c.created_by }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }))
+  );
+}
+
+function actionCreateCategory(body, store, deps, me) {
+  const name = cleanCategoryName(body.name);
+  if (!name || name.length > MAX_CATEGORY_NAME) return fail('invalid_input');
+  if (store.getCategories().some((c) => normName(c.name) === normName(name))) return fail('duplicate');
+  const category = { id: deps.uuid(), name, created_by: me.username, created_at: deps.now() };
+  store.addCategory(category);
+  return ok({ ...category, label: labelOf(name) });
+}
+
 // name -> [handler, needsAuth, writes]
 const ACTIONS = {
   login: [actionLogin, false, true],
   listUsers: [actionListUsers, true, false],
+  listCategories: [actionListCategories, true, false],
+  createCategory: [actionCreateCategory, true, true],
 };
 
 function ok(data) {
