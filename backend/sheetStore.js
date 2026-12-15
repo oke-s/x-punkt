@@ -6,6 +6,7 @@ const SHEET_COLUMNS = {
   Kategorien: ['id', 'name', 'created_by', 'created_at'],
   // status: offen | bestätigt | abgelehnt | zurückgezogen; leer = bestätigt (Vergaben von vor der Bestätigungspflicht)
   Punkte: ['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at', 'status', 'decided_by', 'decided_at'],
+  Beweise: ['id', 'point_id', 'file_id', 'uploaded_by', 'created_at'],
 };
 
 function cellToString(v) {
@@ -66,6 +67,16 @@ function createSheetStore(spreadsheet) {
     }
   }
 
+  function remove(name, keyField, keyValue) {
+    const { sheet, values, col } = table(name);
+    for (let r = 1; r < values.length; r++) {
+      if (cellToString(values[r][col[keyField]]) === keyValue) {
+        sheet.deleteRow(r + 1);
+        return;
+      }
+    }
+  }
+
   return {
     getUsers: () => readRows('Nutzer', 'username'),
     updateUser: (username, fields) => update('Nutzer', 'username', username, fields),
@@ -74,6 +85,9 @@ function createSheetStore(spreadsheet) {
     getPoints: () => readRows('Punkte', 'id').map((p) => ({ ...p, amount: Number(p.amount) || 0 })),
     addPoint: (p) => append('Punkte', p),
     updatePoint: (id, fields) => update('Punkte', 'id', id, fields),
+    getProofs: () => readRows('Beweise', 'id'),
+    addProof: (p) => append('Beweise', p),
+    deleteProof: (id) => remove('Beweise', 'id', id),
   };
 }
 

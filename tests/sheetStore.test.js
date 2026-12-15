@@ -10,6 +10,7 @@ function emptySheets() {
     Nutzer: [['token', 'username', 'hash', 'salt', 'password']],
     Kategorien: [['id', 'name', 'created_by', 'created_at']],
     Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at', 'status', 'decided_by', 'decided_at']],
+    Beweise: [['id', 'point_id', 'file_id', 'uploaded_by', 'created_at']],
   };
 }
 
@@ -115,4 +116,35 @@ test('points sheet without status column throws a clear error (would otherwise c
   sheets.Punkte = [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at']];
   const store = createSheetStore(createFakeSpreadsheet(sheets));
   assert.throws(() => store.getPoints(), /status.*setupSheets/s);
+});
+
+test('addProof appends a Beweise row in header order and getProofs reads it back', () => {
+  const sheets = emptySheets();
+  sheets.Beweise = [['created_at', 'id', 'point_id', 'uploaded_by', 'file_id']];
+  const ss = createFakeSpreadsheet(sheets);
+  const store = createSheetStore(ss);
+  const proof = { id: 'b1', point_id: 'p1', file_id: 'f1', uploaded_by: 'Carla', created_at: 't1' };
+  store.addProof(proof);
+  assert.deepEqual(ss.data.Beweise[1], ['t1', 'b1', 'p1', 'Carla', 'f1']);
+  assert.deepEqual(store.getProofs(), [proof]);
+});
+
+test('deleteProof removes only the matching row', () => {
+  const sheets = emptySheets();
+  sheets.Beweise.push(['b1', 'p1', 'f1', 'Anna', 't1'], ['b2', 'p1', 'f2', 'Ben', 't2']);
+  const ss = createFakeSpreadsheet(sheets);
+  const store = createSheetStore(ss);
+  store.deleteProof('unknown');
+  assert.equal(store.getProofs().length, 2);
+  store.deleteProof('b1');
+  assert.deepEqual(store.getProofs().map((p) => p.id), ['b2']);
+});
+
+test('memoryStore proofs: add, list, delete', () => {
+  const { createMemoryStore } = require('../backend/memoryStore.js');
+  const store = createMemoryStore();
+  store.addProof({ id: 'b1', point_id: 'p1', file_id: 'f1', uploaded_by: 'Anna', created_at: 't1' });
+  store.addProof({ id: 'b2', point_id: 'p1', file_id: 'f2', uploaded_by: 'Ben', created_at: 't2' });
+  store.deleteProof('b1');
+  assert.deepEqual(store.getProofs(), [{ id: 'b2', point_id: 'p1', file_id: 'f2', uploaded_by: 'Ben', created_at: 't2' }]);
 });

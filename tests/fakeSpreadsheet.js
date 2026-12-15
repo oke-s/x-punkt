@@ -14,6 +14,7 @@ function createFakeSpreadsheet(sheets) {
       const rows = data[name];
       return {
         getDataRange: () => ({ getValues: () => rows.map((r) => r.slice()) }),
+        deleteRow: (n) => { rows.splice(n - 1, 1); },
         appendRow: (arr) => {
           writes.push(...arr);
           rows.push(arr.map(stored));

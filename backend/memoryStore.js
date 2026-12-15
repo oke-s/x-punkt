@@ -1,9 +1,10 @@
 // In-Memory-Store (nur Node: Tests und Dev-Server). Gleiches Interface wie sheetStore.js.
-function createMemoryStore({ users = [], categories = [], points = [] } = {}) {
+function createMemoryStore({ users = [], categories = [], points = [], proofs = [] } = {}) {
   const data = {
     users: users.map((u) => ({ username: '', password: '', salt: '', hash: '', token: '', ...u })),
     categories: categories.map((c) => ({ ...c })),
     points: points.map((p) => ({ status: '', decided_by: '', decided_at: '', ...p })),
+    proofs: proofs.map((p) => ({ ...p })),
   };
   return {
     getUsers: () => data.users.map((u) => ({ ...u })),
@@ -18,6 +19,11 @@ function createMemoryStore({ users = [], categories = [], points = [] } = {}) {
     updatePoint(id, fields) {
       const point = data.points.find((p) => p.id === id);
       if (point) Object.assign(point, fields);
+    },
+    getProofs: () => data.proofs.map((p) => ({ ...p })),
+    addProof: (p) => { data.proofs.push({ ...p }); },
+    deleteProof(id) {
+      data.proofs = data.proofs.filter((p) => p.id !== id);
     },
   };
 }
