@@ -3,7 +3,7 @@
 
 const SHEET_COLUMNS = {
   Nutzer: ['username', 'password', 'salt', 'hash', 'token'],
-  Kategorien: ['id', 'name', 'created_by', 'created_at'],
+  Kategorien: ['id', 'name', 'created_by', 'created_at', 'emoji'],
   // status: offen | bestätigt | abgelehnt | zurückgezogen; leer = bestätigt (Vergaben von vor der Bestätigungspflicht)
   Punkte: ['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at', 'status', 'decided_by', 'decided_at'],
   Beweise: ['id', 'point_id', 'file_id', 'uploaded_by', 'created_at'],

@@ -73,7 +73,7 @@ function loadAppsScript(spreadsheet, log = []) {
 
 const sheets = () => ({
   Nutzer: [['username', 'password', 'salt', 'hash', 'token'], ['Anna', 'geheim', '', '', '']],
-  Kategorien: [['id', 'name', 'created_by', 'created_at']],
+  Kategorien: [['id', 'name', 'created_by', 'created_at', 'emoji']],
   Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at', 'status', 'decided_by', 'decided_at']],
 });
 
@@ -103,7 +103,7 @@ test('doPost logs in and rejects bad JSON', () => {
 test('setupSheets adds missing columns to an existing sheet without touching data', () => {
   const rows = {
     Nutzer: [['username', 'password', 'salt', 'hash', 'token'], ['Anna', '', 's', 'h', 't']],
-    Kategorien: [['id', 'name', 'created_by', 'created_at']],
+    Kategorien: [['id', 'name', 'created_by', 'created_at', 'emoji']],
     Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at'], ['p0', 'c1', 'Anna', 'Ben', 3, '', 't0']],
   };
   const sheet = (data) => ({

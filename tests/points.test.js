@@ -29,7 +29,7 @@ test('approved points count in the ranking', () => {
   assert.equal(give('Anna', 'Ben', 3).ok, true);
   assert.equal(give('Ben', 'Anna', -1).ok, true);
   const res = as('Carla')('getCategory', { id: bier });
-  assert.deepEqual(res.data.category, { id: bier, name: 'Bier', label: 'Bier-Punkt' });
+  assert.deepEqual(res.data.category, { id: bier, name: 'Bier', label: 'Bier-Punkt', emoji: '' });
   assert.deepEqual(res.data.ranking, [
     { rank: 1, username: 'Ben', points: 3 },
     { rank: 2, username: 'Carla', points: 0 },

@@ -8,7 +8,7 @@ const { makeDeps } = require('./helpers.js');
 function emptySheets() {
   return {
     Nutzer: [['token', 'username', 'hash', 'salt', 'password']],
-    Kategorien: [['id', 'name', 'created_by', 'created_at']],
+    Kategorien: [['id', 'name', 'created_by', 'created_at', 'emoji']],
     Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at', 'status', 'decided_by', 'decided_at']],
     Beweise: [['id', 'point_id', 'file_id', 'uploaded_by', 'created_at']],
   };
@@ -56,7 +56,7 @@ test('Date cells become ISO strings and numbers become strings', () => {
   sheets.Kategorien.push([42, 'Bier', 'Anna', new Date('2026-12-15T12:00:00.000Z')]);
   sheets.Nutzer.push(['', 'Anna', '', '', 1234]);
   const store = createSheetStore(createFakeSpreadsheet(sheets));
-  assert.deepEqual(store.getCategories(), [{ id: '42', name: 'Bier', created_by: 'Anna', created_at: '2026-12-15T12:00:00.000Z' }]);
+  assert.deepEqual(store.getCategories(), [{ id: '42', name: 'Bier', created_by: 'Anna', created_at: '2026-12-15T12:00:00.000Z', emoji: '' }]);
   assert.equal(store.getUsers()[0].password, '1234');
 });
 
@@ -96,7 +96,7 @@ test('end to end via handleRequest', () => {
   assert.equal(ss.data.Nutzer[1][0], login.data.token);
   const cat = handleRequest({ action: 'createCategory', token: login.data.token, name: 'Bier' }, store, deps);
   assert.equal(cat.ok, true);
-  assert.deepEqual(ss.data.Kategorien[1], [cat.data.id, 'Bier', 'Anna', '2026-12-15T12:00:00.000Z']);
+  assert.deepEqual(ss.data.Kategorien[1], [cat.data.id, 'Bier', 'Anna', '2026-12-15T12:00:00.000Z', '']);
   const again = handleRequest({ action: 'login', username: 'Anna', password: 'geheim' }, store, deps);
   assert.equal(again.data.token, login.data.token);
 });

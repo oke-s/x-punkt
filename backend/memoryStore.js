@@ -2,7 +2,7 @@
 function createMemoryStore({ users = [], categories = [], points = [], proofs = [] } = {}) {
   const data = {
     users: users.map((u) => ({ username: '', password: '', salt: '', hash: '', token: '', ...u })),
-    categories: categories.map((c) => ({ ...c })),
+    categories: categories.map((c) => ({ emoji: '', ...c })),
     points: points.map((p) => ({ status: '', decided_by: '', decided_at: '', ...p })),
     proofs: proofs.map((p) => ({ ...p })),
   };
@@ -13,7 +13,7 @@ function createMemoryStore({ users = [], categories = [], points = [], proofs = 
       if (user) Object.assign(user, fields);
     },
     getCategories: () => data.categories.map((c) => ({ ...c })),
-    addCategory: (c) => { data.categories.push({ ...c }); },
+    addCategory: (c) => { data.categories.push({ emoji: '', ...c }); },
     getPoints: () => data.points.map((p) => ({ ...p })),
     addPoint: (p) => { data.points.push({ status: '', decided_by: '', decided_at: '', ...p }); },
     updatePoint(id, fields) {

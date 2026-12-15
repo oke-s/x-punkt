@@ -76,17 +76,43 @@ function actionListCategories(body, store, deps, me) {
         name: c.name,
         label: labelOf(c.name),
         created_by: c.created_by,
+        emoji: c.emoji || '',
         openForMe: open.filter((p) => String(p.category_id) === String(c.id)).length,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }))
   );
 }
 
+// Genau ein Emoji (auch Flaggen, Hautfarben, ZWJ-Kombinationen, Tasten wie 1️⃣).
+const EMOJI_RE = /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?(?:[\u{E0020}-\u{E007E}]+\u{E007F})?(?:\u200D\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?)*)$/u;
+// Tiere sind für Personen-Avatare reserviert (inkl. Tiergesichter, Katzen-Smileys, die drei Affen).
+const ANIMAL_RANGES = [
+  [0x1f400, 0x1f43f], [0x1f54a, 0x1f54a], [0x1f577, 0x1f578], [0x1f638, 0x1f640], [0x1f648, 0x1f64a],
+  [0x1f980, 0x1f9ae], [0x1fab0, 0x1fab3], [0x1fab6, 0x1fab6], [0x1fabc, 0x1fabd], [0x1fabf, 0x1fabf], [0x1face, 0x1facf],
+];
+const MAX_EMOJI = 32;
+
+// '' = kein Emoji, null = ungültig
+function cleanEmoji(raw) {
+  if (raw == null) return '';
+  if (typeof raw !== 'string') return null;
+  const e = raw.trim();
+  if (!e) return '';
+  if (e.length > MAX_EMOJI || !EMOJI_RE.test(e)) return null;
+  for (const ch of e) {
+    const cp = ch.codePointAt(0);
+    if (ANIMAL_RANGES.some(([a, b]) => cp >= a && cp <= b)) return null;
+  }
+  return e;
+}
+
 function actionCreateCategory(body, store, deps, me) {
   const name = cleanCategoryName(body.name);
   if (!name || name.length > MAX_CATEGORY_NAME) return fail('invalid_input');
+  const emoji = cleanEmoji(body.emoji);
+  if (emoji === null) return fail('invalid_emoji');
   if (store.getCategories().some((c) => normName(c.name) === normName(name))) return fail('duplicate');
-  const category = { id: deps.uuid(), name, created_by: me.username, created_at: deps.now() };
+  const category = { id: deps.uuid(), name, created_by: me.username, created_at: deps.now(), emoji };
   store.addCategory(category);
   return ok({ ...category, label: labelOf(name) });
 }
@@ -261,7 +287,7 @@ function actionGetCategory(body, store, deps, me) {
       .map(publicProof);
   const base = (p) => ({ from: p.from_user, to: p.to_user, amount: Number(p.amount), reason: p.reason || '', created_at: p.created_at });
   return ok({
-    category: { id: category.id, name: category.name, label: labelOf(category.name) },
+    category: { id: category.id, name: category.name, label: labelOf(category.name), emoji: category.emoji || '' },
     ranking: computeRanking(usernames, counted),
     history: newestFirst(counted).map((p) => ({ id: p.id, ...base(p), approved_by: p.decided_by || '', proofs: proofList(p) })),
     open: newestFirst(all.filter((p) => p.status === OPEN)).map((p) => ({
@@ -318,4 +344,4 @@ function handleRequest(body, store, deps) {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { handleRequest, computeRanking };
+if (typeof module !== 'undefined') module.exports = { handleRequest, computeRanking, cleanEmoji };

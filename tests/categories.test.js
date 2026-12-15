@@ -24,7 +24,7 @@ test('create and list', () => {
   const list = call('listCategories');
   assert.deepEqual(list, {
     ok: true,
-    data: [{ id: res.data.id, name: 'Bier', label: 'Bier-Punkt', created_by: 'Anna', openForMe: 0 }],
+    data: [{ id: res.data.id, name: 'Bier', label: 'Bier-Punkt', created_by: 'Anna', emoji: '', openForMe: 0 }],
   });
 });
 
@@ -60,4 +60,44 @@ test('category actions require token', () => {
   const { store, deps } = setup();
   assert.deepEqual(handleRequest({ action: 'listCategories' }, store, deps), { ok: false, error: 'unauthorized' });
   assert.deepEqual(handleRequest({ action: 'createCategory', name: 'X', token: 'nope' }, store, deps), { ok: false, error: 'unauthorized' });
+});
+
+test('create with emoji stores and lists it', () => {
+  const { call } = setup();
+  const res = call('createCategory', { name: 'Bier', emoji: ' 🍺 ' });
+  assert.equal(res.data.emoji, '🍺');
+  assert.equal(call('listCategories').data[0].emoji, '🍺');
+  assert.equal(call('getCategory', { id: res.data.id }).data.category.emoji, '🍺');
+});
+
+test('create without emoji gives empty emoji', () => {
+  const { call } = setup();
+  const res = call('createCategory', { name: 'Bier' });
+  assert.equal(res.data.emoji, '');
+  assert.equal(call('getCategory', { id: res.data.id }).data.category.emoji, '');
+});
+
+test('accepts composed emojis', () => {
+  const { call } = setup();
+  const list = ['🏳️‍🌈', '👨🏽‍🍳', '🇩🇪', '1️⃣', '❤️‍🔥', '🏴󠁧󠁢󠁳󠁣󠁴󠁿'];
+  list.forEach((emoji, i) => {
+    const res = call('createCategory', { name: `K${i}`, emoji });
+    assert.equal(res.ok, true, emoji);
+    assert.equal(res.data.emoji, emoji);
+  });
+});
+
+test('rejects animals, also inside sequences', () => {
+  const { call } = setup();
+  for (const emoji of ['🐶', '🐉', '🦄', '🪿', '😺', '🙈', '🐻‍❄️', '🐈‍⬛', '🐦‍🔥', '🕊️']) {
+    assert.deepEqual(call('createCategory', { name: 'Zoo', emoji }), { ok: false, error: 'invalid_emoji' }, emoji);
+  }
+  assert.equal(call('listCategories').data.length, 0);
+});
+
+test('rejects text and multiple emojis', () => {
+  const { call } = setup();
+  for (const emoji of ['a', '🍺 Bier', '🍺🍕', '1', 'xxxxx', 42]) {
+    assert.deepEqual(call('createCategory', { name: 'Test', emoji }), { ok: false, error: 'invalid_emoji' }, String(emoji));
+  }
 });
