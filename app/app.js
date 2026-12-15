@@ -181,7 +181,7 @@ function openNewCategory() {
         <div class="emoji-grid">${g.emojis.map((e) => `<button type="button" class="emoji" data-emoji="${escapeHtml(e)}" aria-label="${escapeHtml(e)}" aria-pressed="false">${escapeHtml(e)}</button>`).join('')}</div>`
       ).join('')}</div>
       <label class="emoji-own">Anderes Emoji
-        <input name="ownEmoji" inputmode="text" autocomplete="off" placeholder="über die Emoji-Tastatur" aria-label="Anderes Emoji">
+        <input name="ownEmoji" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="über die Emoji-Tastatur" aria-label="Anderes Emoji">
       </label>
       <p class="error" id="cat-error"></p>
       <button class="btn block" type="submit">Erstellen</button>

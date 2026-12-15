@@ -85,10 +85,12 @@ function actionListCategories(body, store, deps, me) {
 
 // Genau ein Emoji (auch Flaggen, Hautfarben, ZWJ-Kombinationen, Tasten wie 1️⃣).
 const EMOJI_RE = /^(?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?(?:[\u{E0020}-\u{E007E}]+\u{E007F})?(?:\u200D\p{Extended_Pictographic}[\uFE0E\uFE0F]?\p{Emoji_Modifier}?)*)$/u;
-// Tiere sind für Personen-Avatare reserviert (inkl. Tiergesichter, Katzen-Smileys, die drei Affen).
+// Tiere sind für Personen-Avatare reserviert (inkl. Tiergesichter, Katzen-Smileys, die drei Affen,
+// Koralle, Fabelwesen). Stand: Unicode 17.
 const ANIMAL_RANGES = [
   [0x1f400, 0x1f43f], [0x1f54a, 0x1f54a], [0x1f577, 0x1f578], [0x1f638, 0x1f640], [0x1f648, 0x1f64a],
-  [0x1f980, 0x1f9ae], [0x1fab0, 0x1fab3], [0x1fab6, 0x1fab6], [0x1fabc, 0x1fabd], [0x1fabf, 0x1fabf], [0x1face, 0x1facf],
+  [0x1f980, 0x1f9ae], [0x1fab0, 0x1fab3], [0x1fab6, 0x1fab6], [0x1fab8, 0x1fab8], [0x1fabc, 0x1fabd], [0x1fabf, 0x1fabf],
+  [0x1fac8, 0x1fac8], [0x1facd, 0x1facf],
 ];
 const MAX_EMOJI = 32;
 

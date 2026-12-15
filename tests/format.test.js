@@ -129,6 +129,15 @@ test('lastEmoji takes the last grapheme', async () => {
   assert.equal(lastEmoji(''), '');
 });
 
+test('lastEmoji ignores letters and digits typed with the normal keyboard', async () => {
+  const { lastEmoji } = await load();
+  assert.equal(lastEmoji('abc'), '');
+  assert.equal(lastEmoji('7'), '');
+  assert.equal(lastEmoji('🍺 ok'), '');
+  assert.equal(lastEmoji('ok 🇩🇪'), '🇩🇪');
+  assert.equal(lastEmoji('1️⃣'), '1️⃣');
+});
+
 test('errorMessage knows invalid_emoji', async () => {
   const { errorMessage } = await load();
   assert.equal(errorMessage('invalid_emoji'), 'Bitte genau ein Emoji wählen – Tiere sind schon für Personen vergeben.');

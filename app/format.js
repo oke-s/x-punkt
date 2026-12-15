@@ -89,15 +89,16 @@ export function categoryTile(c) {
   return (c && c.emoji) || initial(c && c.name);
 }
 
-// Letztes Zeichen (Graphem) eines Textes, z. B. das zuletzt getippte Emoji.
+// Letztes Zeichen (Graphem) eines Textes, wenn es ein Emoji ist – sonst ''.
+// So werden mit der normalen Tastatur getippte Buchstaben nicht als „Emoji“ gewählt.
+const EMOJI_LIKE = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u;
 export function lastEmoji(text) {
   const t = String(text == null ? '' : text).trim();
   if (!t) return '';
-  if (typeof Intl !== 'undefined' && Intl.Segmenter) {
-    const parts = [...new Intl.Segmenter('de', { granularity: 'grapheme' }).segment(t)];
-    return parts.length ? parts[parts.length - 1].segment : '';
-  }
-  return [...t].pop();
+  const last = typeof Intl !== 'undefined' && Intl.Segmenter
+    ? [...new Intl.Segmenter('de', { granularity: 'grapheme' }).segment(t)].pop().segment
+    : [...t].pop();
+  return EMOJI_LIKE.test(last) ? last : '';
 }
 
 const MESSAGES = {

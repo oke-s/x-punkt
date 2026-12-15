@@ -103,7 +103,7 @@ test('doPost logs in and rejects bad JSON', () => {
 test('setupSheets adds missing columns to an existing sheet without touching data', () => {
   const rows = {
     Nutzer: [['username', 'password', 'salt', 'hash', 'token'], ['Anna', '', 's', 'h', 't']],
-    Kategorien: [['id', 'name', 'created_by', 'created_at', 'emoji']],
+    Kategorien: [['id', 'name', 'created_by', 'created_at'], ['c1', 'Bier', 'Anna', 't0']],
     Punkte: [['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at'], ['p0', 'c1', 'Anna', 'Ben', 3, '', 't0']],
   };
   const sheet = (data) => ({
@@ -129,6 +129,8 @@ test('setupSheets adds missing columns to an existing sheet without touching dat
   assert.deepEqual(rows.Punkte[0], ['id', 'category_id', 'from_user', 'to_user', 'amount', 'reason', 'created_at', 'status', 'decided_by', 'decided_at']);
   assert.deepEqual(rows.Punkte[1], ['p0', 'c1', 'Anna', 'Ben', 3, '', 't0']);
   assert.deepEqual(rows.Nutzer[1], ['Anna', '', 's', 'h', 't']);
+  assert.deepEqual(rows.Kategorien[0], ['id', 'name', 'created_by', 'created_at', 'emoji']);
+  assert.deepEqual(rows.Kategorien[1], ['c1', 'Bier', 'Anna', 't0']);
 });
 
 test('setupSheets creates the proof folder once and stores its id', () => {

@@ -89,7 +89,7 @@ test('accepts composed emojis', () => {
 
 test('rejects animals, also inside sequences', () => {
   const { call } = setup();
-  for (const emoji of ['🐶', '🐉', '🦄', '🪿', '😺', '🙈', '🐻‍❄️', '🐈‍⬛', '🐦‍🔥', '🕊️']) {
+  for (const emoji of ['🐶', '🐉', '🦄', '🪿', '😺', '🙈', '🐻‍❄️', '🐈‍⬛', '🐦‍🔥', '🕊️', '🪸', '\u{1FAC8}', '\u{1FACD}']) {
     assert.deepEqual(call('createCategory', { name: 'Zoo', emoji }), { ok: false, error: 'invalid_emoji' }, emoji);
   }
   assert.equal(call('listCategories').data.length, 0);
