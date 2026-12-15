@@ -62,6 +62,23 @@ export function groupByDay(entries, nowIso = new Date().toISOString()) {
   return groups;
 }
 
+export const ANIMALS = [
+  '🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯',
+  '🦁', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🐦', '🦆', '🦉',
+  '🐴', '🦄', '🐝', '🐢', '🐙', '🦀', '🐬', '🐳', '🦒', '🦔',
+];
+
+// Zufällig wirkend, aber pro Nutzername immer dasselbe Tier (auf jedem Gerät).
+export function animal(name) {
+  const key = String(name == null ? '' : name).trim().toLowerCase();
+  let h = 2166136261;
+  for (const ch of key) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return ANIMALS[h % ANIMALS.length];
+}
+
 export function initial(name) {
   const first = [...String(name == null ? '' : name).trim()][0];
   return first ? first.toLocaleUpperCase('de') : '?';

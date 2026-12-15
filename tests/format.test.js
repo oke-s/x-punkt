@@ -82,6 +82,17 @@ test('groupByDay keeps order and starts a new group when the day changes', async
   assert.deepEqual(groupByDay([], now), []);
 });
 
+test('animal: stable animal emoji per username, case-insensitive', async () => {
+  const { animal, ANIMALS } = await load();
+  assert.ok(ANIMALS.length >= 20);
+  assert.ok(ANIMALS.includes(animal('Anna')));
+  assert.equal(animal('Anna'), animal('Anna'));
+  assert.equal(animal(' anna '), animal('Anna'));
+  const names = ['Anna', 'Ben', 'Carla', 'David', 'Eva', 'Finn', 'Greta', 'Hans', 'Ida', 'Jonas'];
+  assert.ok(new Set(names.map(animal)).size >= 6);
+  assert.ok(ANIMALS.includes(animal('')));
+});
+
 test('initial: first letter uppercased, escaped-safe input, fallback ?', async () => {
   const { initial } = await load();
   assert.equal(initial(' anna'), 'A');

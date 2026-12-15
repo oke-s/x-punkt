@@ -1,5 +1,5 @@
 import { call, login, logout, isLoggedIn, currentUser, ApiError } from './api.js';
-import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial } from './format.js';
+import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial, animal } from './format.js';
 import { readCache, writeCache, loadWithCache } from './cache.js';
 import { applyPending, openFromPoint } from './optimistic.js';
 
@@ -237,7 +237,7 @@ function historyItem(h, label, me) {
   if (h.approved_by) parts.push(`bestätigt von ${escapeHtml(h.approved_by)}`);
   const sub = parts.length ? parts.join(' · ') : `${escapeHtml(h.from)} hat ${escapeHtml(label)} vergeben`;
   return `<li>
-    <span class="avatar ${h.to === me ? 'me' : ''}">${escapeHtml(initial(h.to))}</span>
+    <span class="avatar ${h.to === me ? 'me' : ''}">${animal(h.to)}</span>
     <div class="main">
       <div class="who">${escapeHtml(h.from)} → ${escapeHtml(h.to)}</div>
       <div class="why">${sub}</div>
@@ -261,7 +261,7 @@ function openItem(o, me) {
   else actions = '<span class="muted">wartet auf Bestätigung durch andere</span>';
   return `<li class="open-item ${o.saving ? 'pending' : ''}">
     <div class="open-top">
-      <span class="avatar ${o.to === me ? 'me' : ''}">${escapeHtml(initial(o.to))}</span>
+      <span class="avatar ${o.to === me ? 'me' : ''}">${animal(o.to)}</span>
       <div class="main">
         <div class="who">${escapeHtml(o.from)} → ${escapeHtml(o.to)}</div>
         ${o.reason ? `<div class="why">${escapeHtml(o.reason)}</div>` : ''}
@@ -297,7 +297,7 @@ function drawCategory() {
         .map(
           (r) => `<li class="${r.username === me ? 'mine' : ''}">
             <span class="rank">${r.rank}.</span>
-            <span class="avatar ${r.username === me ? 'me' : ''}">${escapeHtml(initial(r.username))}</span>
+            <span class="avatar ${r.username === me ? 'me' : ''}">${animal(r.username)}</span>
             <span class="name">${escapeHtml(r.username)}</span>
             <span class="pts">${String(r.points).replace("-", "−")}</span></li>`
         )
@@ -476,7 +476,7 @@ function route() {
   topbar.hidden = false;
   const meEl = document.getElementById('me');
   meEl.textContent = currentUser();
-  meEl.dataset.initial = initial(currentUser());
+  meEl.dataset.initial = animal(currentUser());
   const m = location.hash.match(/^#\/k\/(.+)$/);
   if (m) return renderCategory(decodeURIComponent(m[1]));
   return renderHome();
