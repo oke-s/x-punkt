@@ -45,7 +45,7 @@ Für die Freunde ändert sich nichts außer der Geschwindigkeit: gleiche Adresse
 
 - **Frontend:** bleibt Vanilla-ES-Module auf GitHub Pages. Nur `app/config.js` (`API_URL`) zeigt auf den Worker.
   - Das Request-Format bleibt: `POST` mit JSON im Body, `{ action, token, ... }`; Antwort `{ ok, data | error }`.
-- **Cloudflare-Gratis-Tarif:** Workers mit 100.000 Anfragen pro Tag. D1 mit 5 GB Speicher, 5 Mio. gelesenen Zeilen pro Tag und 100.000 geschriebenen Zeilen pro Tag.
+- **Cloudflare-Gratis-Tarif:** Workers mit 100.000 Anfragen pro Tag. D1 mit 500 MB Speicher pro Datenbank (5 GB pro Konto), 5 Mio. gelesenen Zeilen pro Tag und 100.000 geschriebenen Zeilen pro Tag.
   - R2 (Dateispeicher) scheidet aus, weil es eine Zahlungsmethode verlangt.
   - Die Lese-Last soll auch bei ca. 10 Personen und 10.000 Punkten weit unter dem Tageslimit bleiben. Also gezielte Abfragen, kein komplettes Tabellenlesen pro Anfrage.
 - **D1-Grenzen:**
