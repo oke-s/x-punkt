@@ -98,8 +98,7 @@ function setupSheets() {
 const EXPORT_FOLDER_KEY = 'EXPORT_FOLDER_ID';
 const EXPORT_NEXT_KEY = 'EXPORT_NEXT';
 const EXPORT_MISSING_KEY = 'EXPORT_MISSING';
-const EXPORT_FAIL_ID_KEY = 'EXPORT_FAIL_ID';
-const EXPORT_FAIL_COUNT_KEY = 'EXPORT_FAIL_COUNT';
+const EXPORT_FAILS_KEY = 'EXPORT_FAILS';
 const EXPORT_MAX_FAILS = 3;
 const EXPORT_BATCH = 40;
 const EXPORT_PASS_MS = 4.5 * 60 * 1000;
@@ -163,32 +162,43 @@ function exportAll(clock) {
       return;
     }
     let batchMissing = 0;
+    // Fehlversuche je Beweis (JSON-Map in einer Script Property). Ein Beweis mit unbekanntem Fehlertext
+    // (z. B. übersetzt) gilt nach EXPORT_MAX_FAILS Fehlversuchen als fehlend und wird nicht mehr gelesen.
+    // Alle Beweise eines Stapels werden pro Durchgang versucht, damit jeder höchstens 3 Durchgänge kostet.
+    const fails = JSON.parse(props.getProperty(EXPORT_FAILS_KEY) || '{}');
+    const stuck = [];
     const batch = proofIds.slice(index, index + EXPORT_BATCH).map((id) => {
       let data = '';
+      if ((fails[id] || 0) >= EXPORT_MAX_FAILS) {
+        Logger.log('Bild fehlt in Drive: Beweis ' + id);
+        batchMissing++;
+        return { id, data };
+      }
       try {
         if (!fileIds[id]) throw new Error('not found');
         data = deps.readFile(fileIds[id]);
       } catch (e) {
-        // Nur "Datei fehlt" zählt als fehlendes Bild; jeder andere Fehler bricht den Durchgang ab
-        // (Fortschritt bleibt, der Stapel wird beim nächsten Lauf wiederholt).
         if (!isNotFound(e)) {
-          // Unbekannter Fehlertext (z. B. übersetzt): dieselbe Datei dreimal in Folge fehlgeschlagen = fehlt.
-          const same = props.getProperty(EXPORT_FAIL_ID_KEY) === id;
-          const count = (same ? Number(props.getProperty(EXPORT_FAIL_COUNT_KEY)) || 0 : 0) + 1;
-          props.setProperty(EXPORT_FAIL_ID_KEY, id);
-          props.setProperty(EXPORT_FAIL_COUNT_KEY, String(count));
-          if (count < EXPORT_MAX_FAILS) throw new Error('Export bleibt bei Beweis ' + id + ' hängen (Versuch ' + count + '): ' + (e && e.message));
+          fails[id] = (fails[id] || 0) + 1;
+          if (fails[id] < EXPORT_MAX_FAILS) {
+            stuck.push('Beweis ' + id + ' (Versuch ' + fails[id] + '): ' + (e && e.message));
+            return { id, data };
+          }
         }
         Logger.log('Bild fehlt in Drive: Beweis ' + id);
         batchMissing++;
       }
       return { id, data };
     });
+    if (stuck.length) {
+      // Nichts geschrieben, Fortschritt bleibt: der Stapel wird beim nächsten Lauf wiederholt.
+      props.setProperty(EXPORT_FAILS_KEY, JSON.stringify(fails));
+      throw new Error('Export bleibt hängen bei ' + stuck.join('; '));
+    }
     writeFile('bilder-' + (Math.floor(index / EXPORT_BATCH) + 1) + '.json', batch);
     index += batch.length;
     missing += batchMissing;
-    props.setProperty(EXPORT_FAIL_ID_KEY, '');
-    props.setProperty(EXPORT_FAIL_COUNT_KEY, '0');
+    props.setProperty(EXPORT_FAILS_KEY, '{}');
     props.setProperty(EXPORT_NEXT_KEY, String(index));
     props.setProperty(EXPORT_MISSING_KEY, String(missing));
   }

@@ -412,7 +412,7 @@ test('exportAll: an unrecognised (localized) read error is retried twice, then c
   assert.equal(exported()['bilder-1.json'][1].data, '');
   assert.equal(logs[logs.length - 1], 'fertig (1 Bild(er) fehlen in Drive)');
   assert.ok(logs.some((m) => m.includes('b2')));
-  assert.ok(!props.EXPORT_FAIL_ID);
+  assert.ok(!props.EXPORT_FAILS || props.EXPORT_FAILS === '{}');
 });
 
 test('exportAll: a transient read error that succeeds on retry is not counted as missing', () => {
@@ -430,5 +430,22 @@ test('exportAll: a transient read error that succeeds on retry is not counted as
   assert.ok(exported()['bilder-1.json'][1].data);
   assert.equal(logs[logs.length - 1], 'fertig');
   // Zähler wurde zurückgesetzt: ein späterer einzelner Fehler derselben Datei zählt wieder bei 1.
-  assert.ok(!props.EXPORT_FAIL_ID);
+  assert.ok(!props.EXPORT_FAILS || props.EXPORT_FAILS === '{}');
+});
+
+test('exportAll: two permanently unreadable proofs in one batch still terminate', () => {
+  const { ctx, exported } = exportSetup(5);
+  const logs = [];
+  ctx.Logger.log = (m) => logs.push(m);
+  const sheet = ctx.SpreadsheetApp.getActiveSpreadsheet().data.Beweise;
+  const bad = new Set([sheet[2][2], sheet[4][2]]);
+  const realGet = ctx.DriveApp.getFileById;
+  ctx.DriveApp.getFileById = (id) => { if (bad.has(id)) throw new Error('Kein Element vorhanden'); return realGet(id); };
+  let passes = 0;
+  while (logs[logs.length - 1] !== 'fertig (2 Bild(er) fehlen in Drive)') {
+    assert.ok(++passes <= 6, 'terminates');
+    try { ctx.exportAll(); } catch (e) { assert.match(e.message, /Kein Element/); }
+  }
+  const imgs = exported()['bilder-1.json'];
+  assert.deepEqual(imgs.map((b) => b.data === ''), [false, true, false, true, false]);
 });
