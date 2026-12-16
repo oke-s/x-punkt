@@ -5,5 +5,5 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "x-punkt"
-database_id = "HIER-EINTRAGEN"
+database_id = "6d0ba02a-8a6e-4b96-b91e-4056768a3524"
 migrations_dir = "worker/migrations"
