@@ -1,7 +1,8 @@
-import { call, login, logout, isLoggedIn, currentUser, ApiError } from './api.js';
-import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial, animal, dayLabel, categoryTile, lastEmoji } from './format.js';
-import { EMOJI_GROUPS } from './emojis.js';
-import { readCache, writeCache, loadWithCache } from './cache.js';
+import { call, login, logout, isLoggedIn, isAdmin, refreshAdmin, currentUser, ApiError } from './api.js';
+import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial, animal, dayLabel, categoryTile } from './format.js';
+import { emojiPickerHtml, bindEmojiPicker } from './emojis.js';
+import { renderAdmin } from './admin.js';
+import { readCache, writeCache, clearCache, loadWithCache } from './cache.js';
 import { applyPending, openFromPoint } from './optimistic.js';
 import { createProofCache, prepareImage, base64ToBlob } from './proofs.js';
 
@@ -176,13 +177,7 @@ function openNewCategory() {
       <p class="muted" id="cat-preview" style="margin:10px 4px 14px;min-height:1.2em"></p>
       <div class="chips">${SUGGESTIONS.map((s) => `<button type="button" class="chip" data-name="${escapeHtml(s.name)}" data-emoji="${escapeHtml(s.emoji)}">${escapeHtml(s.emoji)} ${escapeHtml(s.name)}</button>`).join('')}</div>
       <h3 class="emoji-title">Emoji <span class="muted">(optional)</span></h3>
-      <div class="emoji-pick">${EMOJI_GROUPS.map(
-        (g) => `<p class="emoji-group">${escapeHtml(g.label)}</p>
-        <div class="emoji-grid">${g.emojis.map((e) => `<button type="button" class="emoji" data-emoji="${escapeHtml(e)}" aria-label="${escapeHtml(e)}" aria-pressed="false">${escapeHtml(e)}</button>`).join('')}</div>`
-      ).join('')}</div>
-      <label class="emoji-own">Anderes Emoji
-        <input name="ownEmoji" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="über die Emoji-Tastatur" aria-label="Anderes Emoji">
-      </label>
+      ${emojiPickerHtml()}
       <p class="error" id="cat-error"></p>
       <button class="btn block" type="submit">Erstellen</button>
     </form>`);
@@ -192,17 +187,12 @@ function openNewCategory() {
     const n = form.name.value.trim().replace(/-punkt$/i, '').trim();
     sheet.querySelector('#cat-preview').textContent = n ? `Punkte heißen dann „${n}-Punkt“.` : '';
     sheet.querySelector('#cat-tile').textContent = emoji || (n ? initial(n) : '?');
-    sheet.querySelectorAll('.emoji').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.emoji === emoji)));
   };
-  const pick = (e) => { emoji = e; update(); };
+  const pick = bindEmojiPicker(sheet, form, (e) => { emoji = e; update(); });
   form.name.addEventListener('input', update);
   sheet.querySelectorAll('[data-name]').forEach((b) =>
     b.addEventListener('click', () => { form.name.value = b.dataset.name; form.ownEmoji.value = ''; pick(b.dataset.emoji); form.name.focus(); })
   );
-  sheet.querySelectorAll('.emoji').forEach((b) =>
-    b.addEventListener('click', () => { form.ownEmoji.value = ''; pick(emoji === b.dataset.emoji ? '' : b.dataset.emoji); })
-  );
-  form.ownEmoji.addEventListener('input', () => pick(lastEmoji(form.ownEmoji.value)));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const errEl = sheet.querySelector('#cat-error');
@@ -688,6 +678,10 @@ function route() {
   const meEl = document.getElementById('me');
   meEl.textContent = currentUser();
   meEl.dataset.initial = animal(currentUser());
+  document.getElementById('admin-link').hidden = !isAdmin();
+  if (location.hash === '#/admin') {
+    return renderAdmin({ view, openSheet, busy, errText, loadProofBlob, clearCaches: () => clearCache(store), isAdmin: isAdmin() });
+  }
   const m = location.hash.match(/^#\/k\/(.+)$/);
   if (m) return renderCategory(decodeURIComponent(m[1]));
   return renderHome();
@@ -706,6 +700,10 @@ window.addEventListener('xp:logout', () => {
 });
 window.addEventListener('hashchange', route);
 route();
+if (isLoggedIn()) refreshAdmin().then(() => {
+  document.getElementById('admin-link').hidden = !isAdmin();
+  if (location.hash === '#/admin' && isLoggedIn()) route();
+});
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});

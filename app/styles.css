@@ -278,3 +278,18 @@ body:has(.fab) .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
   .skel, .toast.busy::before { animation: none; }
   .toast { transition: none; }
 }
+
+/* ---------- Admin-Seite ---------- */
+.topbar .admin-link { margin-left: auto; }
+.topbar .admin-link:not([hidden]) + .me { margin-left: 0; }
+.adm-item { flex-direction: column; align-items: stretch !important; gap: 6px !important; }
+.adm-top { display: flex; align-items: center; gap: 12px; }
+.adm-top .main { flex: 1; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.adm-top .main small { display: block; color: var(--muted); font-weight: 500; font-size: .85rem; margin-top: 2px; }
+.adm-top .amt { font-weight: 800; font-variant-numeric: tabular-nums; }
+.adm-top .amt.pos { color: var(--pos); }
+.adm-top .amt.neg { color: var(--neg); }
+.adm-actions { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.link.danger { color: var(--danger); }
+.back.link { padding: 0; }
+.chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-text); color: var(--accent-text); }

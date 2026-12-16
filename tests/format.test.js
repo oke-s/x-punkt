@@ -142,3 +142,8 @@ test('errorMessage knows invalid_emoji', async () => {
   const { errorMessage } = await load();
   assert.equal(errorMessage('invalid_emoji'), 'Bitte genau ein Emoji wählen – Tiere sind schon für Personen vergeben.');
 });
+
+test('errorMessage knows maintenance', async () => {
+  const { errorMessage } = await load();
+  assert.equal(errorMessage('maintenance'), 'Gerade wird umgezogen – bitte in ein paar Minuten nochmal.');
+});

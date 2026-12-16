@@ -17,8 +17,18 @@ export function isLoggedIn() {
   return Boolean(localStorage.getItem('xp_token'));
 }
 
+export function isAdmin() {
+  return localStorage.getItem('xp_admin') === '1';
+}
+
+function storeAdmin(flag) {
+  if (flag) localStorage.setItem('xp_admin', '1');
+  else localStorage.removeItem('xp_admin');
+}
+
 export function logout() {
   localStorage.removeItem('xp_token');
+  localStorage.removeItem('xp_admin');
   localStorage.removeItem('xp_user');
   clearCache(localStorage); // gespeicherte Daten gehören zur Sitzung
   clearProofCache({ caches: globalThis.caches, storage: localStorage });
@@ -55,5 +65,16 @@ export async function login(username, password) {
   await clearProofCache({ caches: globalThis.caches, storage: localStorage });
   localStorage.setItem('xp_token', data.token);
   localStorage.setItem('xp_user', data.username);
+  storeAdmin(data.admin);
   return data;
+}
+
+// Einmal pro App-Start im Hintergrund: Admin-Recht vom Server holen. Fehler ändern nichts.
+export async function refreshAdmin() {
+  try {
+    const data = await call('whoami');
+    storeAdmin(data.admin);
+  } catch {
+    // offline o. ä.: gespeicherten Stand behalten
+  }
 }

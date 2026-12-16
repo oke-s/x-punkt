@@ -115,6 +115,7 @@ const MESSAGES = {
   already_decided: 'Darüber wurde schon entschieden.',
   too_large: 'Das Bild ist zu groß.',
   too_many_proofs: 'Mehr als 5 Bilder pro Punkt gehen nicht.',
+  maintenance: 'Gerade wird umgezogen – bitte in ein paar Minuten nochmal.',
   invalid_emoji: 'Bitte genau ein Emoji wählen – Tiere sind schon für Personen vergeben.',
 };
 
