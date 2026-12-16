@@ -27,6 +27,9 @@ function actionLogin(body, store, deps) {
     return fail('bad_login');
   }
 
+  // Nur-lesen-Modus (Umzug): Login geht nur, wenn nichts geschrieben werden muss.
+  if (deps.readOnly && (!user.hash || !user.token)) return fail('maintenance');
+
   const fields = {};
   if (!user.hash) {
     const salt = deps.uuid();
@@ -318,6 +321,9 @@ const ACTIONS = {
   deleteProof: [actionDeleteProof, true, false],
 };
 
+// Beweise nehmen den Lock selbst (writes = false), schreiben aber trotzdem.
+const WRITES_PROOFS = ['addProof', 'deleteProof'];
+
 function ok(data) {
   return { ok: true, data };
 }
@@ -332,6 +338,7 @@ function handleRequest(body, store, deps) {
     const entry = Object.prototype.hasOwnProperty.call(ACTIONS, body.action) ? ACTIONS[body.action] : null;
     if (!entry) return fail('unknown_action');
     const [handler, needsAuth, writes] = entry;
+    if (deps.readOnly && body.action !== 'login' && (writes || WRITES_PROOFS.includes(body.action))) return fail('maintenance');
     const run = () => {
       let me = null;
       if (needsAuth) {

@@ -74,3 +74,26 @@ test('empty token never matches a user without token', () => {
   const { store, deps } = setup();
   assert.deepEqual(handleRequest({ action: 'listUsers', token: '' }, store, deps), { ok: false, error: 'unauthorized' });
 });
+
+test('readOnly: login with token works', () => {
+  const { store, deps } = setup();
+  const token = loginAs(store, deps, 'Anna', 'geheim');
+  const before = JSON.stringify(store.getUsers());
+  const res = handleRequest({ action: 'login', username: 'Anna', password: 'geheim' }, store, { ...deps, readOnly: true });
+  assert.deepEqual(res, { ok: true, data: { token, username: 'Anna' } });
+  assert.equal(JSON.stringify(store.getUsers()), before);
+  assert.deepEqual(handleRequest({ action: 'login', username: 'Anna', password: 'falsch' }, store, { ...deps, readOnly: true }), { ok: false, error: 'bad_login' });
+});
+
+test('readOnly: first login gives maintenance', () => {
+  const { store, deps } = setup();
+  const before = JSON.stringify(store.getUsers());
+  const res = handleRequest({ action: 'login', username: 'Anna', password: 'geheim' }, store, { ...deps, readOnly: true });
+  assert.deepEqual(res, { ok: false, error: 'maintenance' });
+  assert.equal(JSON.stringify(store.getUsers()), before);
+  // Falsches Passwort bleibt bad_login, auch im Nur-lesen-Modus.
+  assert.deepEqual(handleRequest({ action: 'login', username: 'Anna', password: 'falsch' }, store, { ...deps, readOnly: true }), { ok: false, error: 'bad_login' });
+  // Hash vorhanden, aber noch kein Token: Login müsste schreiben.
+  store.updateUser('Ben', { salt: 's', hash: deps.sha256Hex('s:pw'), password: '', token: '' });
+  assert.deepEqual(handleRequest({ action: 'login', username: 'Ben', password: 'pw' }, store, { ...deps, readOnly: true }), { ok: false, error: 'maintenance' });
+});

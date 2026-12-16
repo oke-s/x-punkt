@@ -23,6 +23,8 @@ function doGet() {
 
 function appsScriptDeps() {
   return {
+    // Umzug: Script Property READ_ONLY = '1' sperrt alle Schreibzugriffe (siehe exportAll).
+    readOnly: PropertiesService.getScriptProperties().getProperty('READ_ONLY') === '1',
     sha256Hex(s) {
       const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8);
       return bytes.map((b) => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
@@ -85,4 +87,72 @@ function setupSheets() {
     // Als Text formatieren, damit z. B. Passwort "0123" nicht zur Zahl 123 wird.
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getLastColumn()).setNumberFormat('@');
   });
+}
+
+// ---- Export für den Umzug auf Cloudflare ----
+// Einmal im Editor ausführen (und so oft wiederholen, bis "fertig" im Log steht).
+// Legt im Drive den Ordner "X-Punkt Export" an: daten.json (Nutzer, Kategorien, Punkte, Beweise ohne
+// file_id) und bilder-<n>.json mit je höchstens EXPORT_BATCH Bildern ([{ id, data }], Base64-JPEG).
+// Setzt zuerst READ_ONLY, damit sich die Daten während des Exports nicht mehr ändern.
+const EXPORT_FOLDER_KEY = 'EXPORT_FOLDER_ID';
+const EXPORT_NEXT_KEY = 'EXPORT_NEXT';
+const EXPORT_BATCH = 40;
+const EXPORT_PASS_MS = 4.5 * 60 * 1000;
+
+function exportAll(clock) {
+  const now = clock || (() => Date.now());
+  const deadline = now() + EXPORT_PASS_MS;
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty('READ_ONLY', '1');
+
+  const store = createSheetStore(SpreadsheetApp.getActiveSpreadsheet());
+  const proofs = store.getProofs();
+
+  let folderId = props.getProperty(EXPORT_FOLDER_KEY);
+  if (!folderId) {
+    folderId = DriveApp.createFolder('X-Punkt Export').getId();
+    props.setProperty(EXPORT_FOLDER_KEY, folderId);
+  }
+  const folder = DriveApp.getFolderById(folderId);
+  // Eine Datei wird immer komplett geschrieben; eine ältere mit gleichem Namen (Abbruch
+  // zwischen Schreiben und Fortschritt) wird vorher in den Papierkorb gelegt.
+  const writeFile = (name, content) => {
+    const old = folder.getFilesByName(name);
+    while (old.hasNext()) old.next().setTrashed(true);
+    folder.createFile(name, JSON.stringify(content), 'application/json');
+  };
+
+  let next = props.getProperty(EXPORT_NEXT_KEY);
+  if (next === null) {
+    writeFile('daten.json', {
+      users: store.getUsers(),
+      categories: store.getCategories(),
+      points: store.getPoints(),
+      proofs: proofs.map((b) => ({ id: b.id, point_id: b.point_id, uploaded_by: b.uploaded_by, created_at: b.created_at })),
+    });
+    props.setProperty(EXPORT_NEXT_KEY, '0');
+    next = '0';
+  }
+
+  const deps = appsScriptDeps();
+  let index = Number(next);
+  while (index < proofs.length) {
+    if (now() >= deadline) {
+      Logger.log('bitte nochmal ausführen');
+      return;
+    }
+    const batch = proofs.slice(index, index + EXPORT_BATCH).map((b) => {
+      let data = '';
+      try {
+        data = deps.readFile(b.file_id);
+      } catch (e) {
+        Logger.log('Bild fehlt in Drive: Beweis ' + b.id);
+      }
+      return { id: b.id, data };
+    });
+    writeFile('bilder-' + (Math.floor(index / EXPORT_BATCH) + 1) + '.json', batch);
+    index += batch.length;
+    props.setProperty(EXPORT_NEXT_KEY, String(index));
+  }
+  Logger.log('fertig');
 }

@@ -28,7 +28,15 @@ function fakeDrive() {
     },
     getFolderById(id) {
       if (!folders.has(id)) throw new Error('no folder');
-      return { createFile: (blob) => makeFile(blob, id) };
+      return {
+        // createFile(blob) oder createFile(name, inhalt, mime) wie in Apps Script
+        createFile: (a, content, mime) => makeFile(content === undefined ? a : { name: a, content, mime, getBytes: () => [] }, id),
+        getFilesByName: (name) => {
+          const hits = [...files.values()].filter((f) => f.folderId === id && !f.trashed && f.blob.name === name);
+          let i = 0;
+          return { hasNext: () => i < hits.length, next: () => hits[i++] };
+        },
+      };
     },
     getFileById(id) {
       if (!files.has(id)) throw new Error('no file');
@@ -62,6 +70,7 @@ function loadAppsScript(spreadsheet, log = []) {
     },
     DriveApp: fakeDrive(),
     PropertiesService: fakeProperties(),
+    Logger: { log: (m) => log.push('log:' + m) },
     LockService: { getScriptLock: () => ({ waitLock: () => log.push('lock'), releaseLock: () => log.push('release') }) },
   };
   vm.createContext(ctx);
@@ -172,4 +181,105 @@ test('appsScriptDeps saveFile/readFile/trashFile use the proof folder', () => {
   assert.equal(deps.readFile(id), data);
   deps.trashFile(id);
   assert.equal(file.trashed, true);
+});
+
+test('readOnly blocks writes and proof changes', () => {
+  const ss = createFakeSpreadsheet(sheets());
+  const ctx = loadAppsScript(ss);
+  const call = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
+  const token = call({ action: 'login', username: 'Anna', password: 'geheim' }).data.token;
+  const cat = call({ action: 'createCategory', token, name: 'Bier' }).data;
+  assert.equal(vm.runInContext('appsScriptDeps().readOnly', ctx), false);
+  ctx.PropertiesService.getScriptProperties().setProperty('READ_ONLY', '1');
+  assert.equal(vm.runInContext('appsScriptDeps().readOnly', ctx), true);
+  const rows = JSON.stringify(ss.data);
+  const maintenance = { ok: false, error: 'maintenance' };
+  for (const body of [
+    { action: 'createCategory', token, name: 'Wein' },
+    { action: 'addPoints', token, categoryId: cat.id, to: 'Anna', amount: 1 },
+    { action: 'decidePoint', token, id: 'x', decision: 'approve' },
+    { action: 'withdrawPoint', token, id: 'x' },
+    { action: 'addProof', token, pointId: 'x', data: '/9j/AAAA' },
+    { action: 'deleteProof', token, id: 'x' },
+  ]) {
+    assert.deepEqual(call(body), maintenance, body.action);
+  }
+  assert.equal(JSON.stringify(ss.data), rows);
+  // Lesen und Login mit Token gehen weiter.
+  assert.equal(call({ action: 'listCategories', token }).ok, true);
+  assert.equal(call({ action: 'login', username: 'Anna', password: 'geheim' }).data.token, token);
+});
+
+function exportSetup(proofCount) {
+  const rows = sheets();
+  rows.Nutzer[1] = ['Anna', '', 's', 'h', 't'];
+  rows.Nutzer.push(['Ben', 'pw', '', '', '']);
+  rows.Kategorien.push(['c1', 'Bier', 'Anna', 't0', '🍺']);
+  rows.Punkte.push(['p1', 'c1', 'Anna', 'Ben', 3, 'Grund', 't1', 'bestätigt', 'Ben', 't2']);
+  rows.Beweise = [['id', 'point_id', 'file_id', 'uploaded_by', 'created_at']];
+  const ctx = loadAppsScript(createFakeSpreadsheet(rows));
+  const proofFolder = ctx.DriveApp.createFolder('X-Punkt Beweise').getId();
+  const ss = ctx.SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName('Beweise');
+  for (let i = 1; i <= proofCount; i++) {
+    const file = ctx.DriveApp.getFolderById(proofFolder).createFile({ name: `img${i}`, getBytes: () => [i % 100] });
+    ctx.Utilities.base64Encode = (bytes) => Buffer.from(bytes.map((b) => (b + 256) % 256)).toString('base64');
+    sheet.appendRow([`b${i}`, 'p1', file.getId(), 'Ben', `t${i}`]);
+  }
+  const exported = () => {
+    const folder = [...ctx.DriveApp.folders].find(([, f]) => f.name === 'X-Punkt Export');
+    const files = [...ctx.DriveApp.files.values()].filter((f) => folder && f.folderId === folder[0] && !f.trashed);
+    return Object.fromEntries(files.map((f) => [f.blob.name, JSON.parse(f.blob.content)]));
+  };
+  return { ctx, exported, props: ctx.PropertiesService.props };
+}
+
+test('exportAll writes data and image files in resumable passes', () => {
+  const { ctx, exported, props } = exportSetup(85);
+  // Uhr springt pro Aufruf um 100 s: Start, dann eine Prüfung vor jeder Bilderdatei -> 2 Dateien pro Durchgang.
+  const clock = () => { clock.t += 100000; return clock.t; };
+  const pass = () => { clock.t = -100000; const before = ctx.Logger.log; const logs = []; ctx.Logger.log = (m) => logs.push(m); ctx.exportAll(clock); ctx.Logger.log = before; return logs; };
+
+  let logs = pass();
+  assert.equal(props.READ_ONLY, '1');
+  assert.deepEqual(logs, ['bitte nochmal ausführen']);
+  let files = exported();
+  assert.deepEqual(Object.keys(files).sort(), ['bilder-1.json', 'bilder-2.json', 'daten.json']);
+  assert.equal(files['bilder-1.json'].length, 40);
+  assert.equal(files['bilder-2.json'].length, 40);
+  assert.equal(props.EXPORT_NEXT, '80');
+
+  const daten = files['daten.json'];
+  assert.deepEqual(daten.users, [
+    { username: 'Anna', password: '', salt: 's', hash: 'h', token: 't' },
+    { username: 'Ben', password: 'pw', salt: '', hash: '', token: '' },
+  ]);
+  assert.equal(daten.categories[0].emoji, '🍺');
+  assert.equal(daten.points[0].id, 'p1');
+  assert.equal(daten.proofs.length, 85);
+  assert.deepEqual(Object.keys(daten.proofs[0]).sort(), ['created_at', 'id', 'point_id', 'uploaded_by']);
+
+  logs = pass();
+  assert.deepEqual(logs, ['fertig']);
+  files = exported();
+  assert.equal(files['bilder-3.json'].length, 5);
+  const all = [1, 2, 3].flatMap((n) => files[`bilder-${n}.json`]);
+  assert.deepEqual(all.map((b) => b.id), Array.from({ length: 85 }, (_, i) => `b${i + 1}`));
+  assert.equal(all[6].data, Buffer.from([7]).toString('base64'));
+
+  // Noch einmal: nur "fertig", keine doppelten Dateien.
+  const count = ctx.DriveApp.files.size;
+  logs = pass();
+  assert.deepEqual(logs, ['fertig']);
+  assert.equal(ctx.DriveApp.files.size, count);
+  assert.equal(Object.keys(exported()).length, 4);
+});
+
+test('exportAll with no proofs finishes in one pass', () => {
+  const { ctx, exported } = exportSetup(0);
+  const logs = [];
+  ctx.Logger.log = (m) => logs.push(m);
+  ctx.exportAll();
+  assert.deepEqual(logs, ['fertig']);
+  assert.deepEqual(Object.keys(exported()), ['daten.json']);
 });
