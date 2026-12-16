@@ -5,6 +5,7 @@ import { renderAdmin } from './admin.js';
 import { readCache, writeCache, clearCache, loadWithCache } from './cache.js';
 import { applyPending, openFromPoint } from './optimistic.js';
 import { createProofCache, prepareImage, base64ToBlob } from './proofs.js';
+import { reactionRow, toggleReaction, summarize } from './reactions.js';
 
 const view = document.getElementById('view');
 const topbar = document.getElementById('topbar');
@@ -263,6 +264,7 @@ function historyItem(h, label, me) {
     <div class="main">
       <div class="who">${escapeHtml(h.from)} → ${escapeHtml(h.to)}</div>
       <div class="why">${sub}</div>
+      ${h.id && !h.saving ? reactionRow(h.id, h.reactions, me) : ''}
     </div>
     <div class="side">
       <div class="amt ${amtClass}">${formatAmount(h.amount)}</div>
@@ -289,6 +291,7 @@ function openItem(o, me) {
       <div class="main">
         <div class="who">${escapeHtml(o.from)} → ${escapeHtml(o.to)}</div>
         ${o.reason ? `<div class="why">${escapeHtml(o.reason)}</div>` : ''}
+        ${o.id && !o.saving ? reactionRow(o.id, o.reactions, me) : ''}
       </div>
       <div class="side"><div class="amt ${amtClass}">${formatAmount(o.amount)}</div>${camBadge(o)}</div>
     </div>
@@ -346,13 +349,91 @@ function drawCategory() {
   body.querySelectorAll('[data-withdraw]').forEach((b) =>
     b.addEventListener('click', () => resolveOpen(b, 'withdrawPoint', { id: b.dataset.id }))
   );
-  body.querySelectorAll('[data-point]').forEach((li) =>
+  body.querySelectorAll('[data-react]').forEach(bindReaction);
+  body.querySelectorAll('li[data-point]').forEach((li) =>
     li.addEventListener('click', (e) => {
-      if (e.target.closest('button')) return; // Bestätigen/Ablehnen/Zurückziehen
+      if (e.target.closest('button')) return; // Bestätigen/Ablehnen/Zurückziehen, Reaktionen
       const entry = [...open, ...history].find((x) => x.id === li.dataset.point);
       if (entry) openProofSheet(entry, shown.categoryId);
     })
   );
+}
+
+// ---------- Reaktionen ----------
+const LONG_PRESS_MS = 500;
+const reactSeq = new Map(); // pointId -> laufende Nummer, nur die letzte Antwort zählt
+
+function bindReaction(btn) {
+  let timer = null;
+  let longPressed = false;
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  btn.addEventListener('pointerdown', () => {
+    longPressed = false;
+    cancel();
+    timer = setTimeout(() => { longPressed = true; showReactionNames(btn); }, LONG_PRESS_MS);
+  });
+  btn.addEventListener('pointerup', cancel);
+  btn.addEventListener('pointerleave', cancel);
+  btn.addEventListener('pointercancel', cancel);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (longPressed) { longPressed = false; return; }
+    react(btn.dataset.point, btn.dataset.react);
+  });
+}
+
+// Langes Drücken: wer hat so reagiert?
+function showReactionNames(btn) {
+  const entry = findShownEntry(btn.dataset.point);
+  const s = entry && summarize(entry.reactions, currentUser()).find((x) => x.emoji === btn.dataset.react);
+  flash = s && s.count ? `${s.emoji} ${s.names.join(', ')}` : `${btn.dataset.react} noch niemand`;
+  showFlash();
+}
+
+function findShownEntry(pointId) {
+  if (!shown) return null;
+  return [...(shown.data.open || []), ...(shown.data.history || [])].find((x) => x.id === pointId) || null;
+}
+
+// Reaktionen eines Eintrags im angezeigten Stand und im gespeicherten Stand ersetzen.
+function setReactions(categoryId, pointId, reactions) {
+  const patch = (data) => {
+    if (!data) return data;
+    const fix = (list) => (list || []).map((x) => (x.id === pointId ? { ...x, reactions } : x));
+    return { ...data, history: fix(data.history), open: fix(data.open) };
+  };
+  if (shown && shown.categoryId === categoryId) shown = { categoryId, data: patch(shown.data) };
+  const key = `cat:${categoryId}`;
+  const cached = readCache(store, key);
+  if (cached) writeCache(store, key, patch(cached));
+}
+
+// Sofort anzeigen, dann speichern; bei Fehler zurückspringen.
+async function react(pointId, emoji) {
+  const entry = findShownEntry(pointId);
+  if (!entry) return;
+  const categoryId = shown.categoryId;
+  const before = entry.reactions || [];
+  const next = toggleReaction(before, currentUser(), emoji);
+  const seq = (reactSeq.get(pointId) || 0) + 1;
+  reactSeq.set(pointId, seq);
+  setReactions(categoryId, pointId, next.reactions);
+  drawCategory();
+  try {
+    const res = await call('react', { pointId, emoji: next.emoji });
+    if (reactSeq.get(pointId) !== seq) return; // eine neuere Reaktion ist unterwegs
+    setReactions(categoryId, pointId, res.reactions);
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'unauthorized') return;
+    if (reactSeq.get(pointId) !== seq) return;
+    setReactions(categoryId, pointId, before);
+    flash = `Reaktion nicht gespeichert: ${errText(err)}`;
+  }
+  if (shown && shown.categoryId === categoryId) {
+    drawCategory();
+    showFlash();
+  }
 }
 
 // Bestätigen, Ablehnen, Zurückziehen: auf das Backend warten, dann neu laden.
