@@ -77,6 +77,8 @@ Mitglieder ein. Für die Gruppe ändert sich dadurch zunächst nichts; der Admin
   added_by, added_at, PRIMARY KEY(category_id, username))`, gefüllt mit allen Paaren aus den
   bestehenden `categories` × `users` (der Worker-Deploy spielt Migrationen vor dem Code ein).
 - Mitglieder hinzufügen ist idempotent (schon Mitglied → kein Fehler).
+- Mitgliedsprüfungen vergleichen Namen ohne Groß-/Kleinschreibung (`nameKey`), wie der übrige Code;
+  gespeichert wird die Schreibweise aus `users`. *(Entscheidung von Claude.)*
 - Kategorie löschen (Admin) entfernt auch ihre Mitglieder.
 - `getCategory` liefert zusätzlich die Mitgliederliste und ob man selbst Mitglied ist, damit die App
   den Vergeben-Button, die Empfängerauswahl, die Bestätigen-Knöpfe und „Leute hinzufügen“ passend zeigt.
