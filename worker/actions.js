@@ -3,7 +3,7 @@ import * as q from './db.js';
 import { ADMIN_TABLE } from './admin.js';
 import {
   nameKey, cleanCategoryName, labelOf, cleanEmoji, parseAmount, computeRanking, newestFirst,
-  isCounted, isInvolved, MAX_CATEGORY_NAME, MAX_REASON, MAX_PROOFS, MAX_PROOF_CHARS, JPEG_BASE64, OPEN, APPROVED,
+  isCounted, isInvolved, MAX_CATEGORY_NAME, MAX_REASON, MAX_PROOFS, MAX_PROOF_CHARS, JPEG_BASE64, OPEN, APPROVED, REACTIONS,
 } from './rules.js';
 
 const ok = (data) => ({ ok: true, data });
@@ -112,14 +112,19 @@ async function withdrawPoint(body, { DB: db }, deps, me) {
 async function getCategory(body, { DB: db }, deps, me) {
   const category = await q.categoryById(db, body.id);
   if (!category) return fail('not_found');
-  const [all, users, proofs] = await Promise.all([
+  const [all, users, proofs, reactions] = await Promise.all([
     q.pointsOfCategory(db, category.id),
     q.listUsers(db),
     q.proofsOfCategory(db, category.id),
+    q.reactionsOfCategory(db, category.id),
   ]);
   const byPoint = {};
   proofs.forEach((b) => {
     (byPoint[b.point_id] = byPoint[b.point_id] || []).push({ id: b.id, uploaded_by: b.uploaded_by, created_at: b.created_at });
+  });
+  const reactionsBy = {};
+  reactions.forEach((r) => {
+    (reactionsBy[r.point_id] = reactionsBy[r.point_id] || []).push({ emoji: r.emoji, username: r.username });
   });
   const counted = all.filter(isCounted);
   const base = (p) => ({ from: p.from_user, to: p.to_user, amount: Number(p.amount), reason: p.reason || '', created_at: p.created_at });
@@ -127,7 +132,7 @@ async function getCategory(body, { DB: db }, deps, me) {
     category: { id: category.id, name: category.name, label: labelOf(category.name), emoji: category.emoji || '' },
     ranking: computeRanking(users.map((u) => u.username), counted),
     history: newestFirst(counted).map((p) => ({
-      id: p.id, ...base(p), approved_by: p.decided_by || '', proofs: byPoint[p.id] || [],
+      id: p.id, ...base(p), approved_by: p.decided_by || '', proofs: byPoint[p.id] || [], reactions: reactionsBy[p.id] || [],
     })),
     open: newestFirst(all.filter((p) => p.status === OPEN)).map((p) => ({
       id: p.id,
@@ -135,6 +140,7 @@ async function getCategory(body, { DB: db }, deps, me) {
       canDecide: !isInvolved(p, me.username),
       canWithdraw: nameKey(p.from_user) === nameKey(me.username),
       proofs: byPoint[p.id] || [],
+      reactions: reactionsBy[p.id] || [],
     })),
   });
 }
@@ -167,6 +173,19 @@ async function deleteProof(body, { DB: db }, deps, me) {
   return ok({ id: proof.id });
 }
 
+// Eigene Reaktion setzen, ersetzen ('😂' usw.) oder entfernen (''); nur an offenen oder gezählten Vergaben.
+async function react(body, { DB: db }, deps, me) {
+  const emoji = body.emoji;
+  const pointId = typeof body.pointId === 'string' ? body.pointId : '';
+  if (!pointId || typeof emoji !== 'string' || (emoji !== '' && !REACTIONS.includes(emoji))) return fail('invalid_input');
+  const point = await q.pointById(db, pointId);
+  if (!point) return fail('not_found');
+  if (point.status !== OPEN && !isCounted(point)) return fail('not_allowed');
+  if (emoji) await q.setReaction(db, { point_id: point.id, username: me.username, emoji, created_at: deps.now() });
+  else await q.removeReaction(db, point.id, me.username);
+  return ok({ pointId: point.id, reactions: await q.reactionsOfPoint(db, point.id) });
+}
+
 // name -> [handler, needsAuth]
 const ACTIONS = {
   login: [login, false],
@@ -181,6 +200,7 @@ const ACTIONS = {
   addProof: [addProof, true],
   getProof: [getProof, true],
   deleteProof: [deleteProof, true],
+  react: [react, true],
   ...ADMIN_TABLE,
 };
 

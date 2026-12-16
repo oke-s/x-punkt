@@ -135,6 +135,41 @@ export async function proofsOfCategory(db, categoryId) {
   return results;
 }
 
+export async function reactionsOfCategory(db, categoryId) {
+  const { results } = await db
+    .prepare(
+      `SELECT r.point_id, r.username, r.emoji FROM reactions r
+       JOIN points p ON p.id = r.point_id
+       WHERE p.category_id = ? ORDER BY r.created_at, r.username`
+    )
+    .bind(String(categoryId))
+    .all();
+  return results;
+}
+
+export async function reactionsOfPoint(db, pointId) {
+  const { results } = await db
+    .prepare('SELECT emoji, username FROM reactions WHERE point_id = ? ORDER BY created_at, username')
+    .bind(String(pointId))
+    .all();
+  return results;
+}
+
+// Eine Reaktion pro Person und Vergabe (PRIMARY KEY): setzen oder ersetzen.
+export async function setReaction(db, r) {
+  await db
+    .prepare(
+      `INSERT INTO reactions (point_id, username, emoji, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(point_id, username) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at`
+    )
+    .bind(r.point_id, r.username, r.emoji, r.created_at)
+    .run();
+}
+
+export async function removeReaction(db, pointId, username) {
+  await db.prepare('DELETE FROM reactions WHERE point_id = ? AND username = ?').bind(pointId, username).run();
+}
+
 // Atomar: höchstens `max` Bilder pro Punkt.
 export async function insertProofLimited(db, proof, max = 5) {
   const r = await db
@@ -192,9 +227,10 @@ export async function updatePoint(db, id, fields) {
 export async function deletePointWithProofs(db, id) {
   const res = await db.batch([
     db.prepare('DELETE FROM proofs WHERE point_id = ?').bind(id),
+    db.prepare('DELETE FROM reactions WHERE point_id = ?').bind(id),
     db.prepare('DELETE FROM points WHERE id = ?').bind(id),
   ]);
-  return res[1].meta.changes > 0;
+  return res[2].meta.changes > 0;
 }
 
 // Bedingt über name_key UNIQUE: false = Name vergeben (oder Kategorie fehlt).
@@ -215,8 +251,9 @@ export async function setCategoryEmoji(db, id, emoji) {
 export async function deleteCategoryCascade(db, id) {
   const res = await db.batch([
     db.prepare('DELETE FROM proofs WHERE point_id IN (SELECT id FROM points WHERE category_id = ?)').bind(id),
+    db.prepare('DELETE FROM reactions WHERE point_id IN (SELECT id FROM points WHERE category_id = ?)').bind(id),
     db.prepare('DELETE FROM points WHERE category_id = ?').bind(id),
     db.prepare('DELETE FROM categories WHERE id = ?').bind(id),
   ]);
-  return res[2].meta.changes > 0;
+  return res[3].meta.changes > 0;
 }
