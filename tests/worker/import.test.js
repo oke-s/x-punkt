@@ -58,7 +58,9 @@ test('put converts amount to integer and rejects bad input', async () => {
   const p = { id: 'p1', category_id: 'c1', from_user: 'A', to_user: 'B', amount: '3', reason: '', created_at: '', status: '', decided_by: '', decided_at: '' };
   assert.equal((await imp('importPut', { table: 'points', rows: [p] })).ok, true);
   assert.equal((await db.prepare('SELECT amount, typeof(amount) AS t FROM points').first()).t, 'integer');
-  assert.deepEqual(await imp('importPut', { table: 'points', rows: [{ ...p, id: 'p2', amount: 'abc' }] }), { ok: false, error: 'invalid_input' });
+  assert.deepEqual(await imp('importPut', { table: 'points', rows: [{ ...p, id: 'p2', amount: 'abc' }] }), { ok: false, error: 'invalid_input', detail: { table: 'points', id: 'p2' } });
+  assert.deepEqual(await imp('importPut', { table: 'users', rows: [{ username: ' ', password: 'x' }] }), { ok: false, error: 'invalid_input', detail: { table: 'users', id: ' ' } });
+  assert.deepEqual(await imp('importPut', { table: 'proofs', rows: [{ id: 'b9', point_id: 'p1', data: '' }] }), { ok: false, error: 'invalid_input', detail: { table: 'proofs', id: 'b9' } });
   assert.deepEqual(await imp('importPut', { table: 'nope', rows: [] }), { ok: false, error: 'invalid_input' });
   assert.deepEqual(await imp('importPut', { table: 'points', rows: 'x' }), { ok: false, error: 'invalid_input' });
   assert.deepEqual(await imp('importBogus'), { ok: false, error: 'unknown_action' });
@@ -118,4 +120,18 @@ test('admin flag set via import', async () => {
   await imp('importFinish');
   assert.equal((await call('login', { username: 'Anna', password: 'pw' })).data.admin, true);
   assert.equal((await call('login', { username: 'Ben', password: 'pw' })).data.admin, false);
+});
+
+test('import exception logs only the message and keeps the server_error shape', async () => {
+  const { imp, db } = await setup();
+  db.prepare = () => { throw new Error('boom'); };
+  const logged = [];
+  const orig = console.error;
+  console.error = (...a) => logged.push(a.join(' '));
+  try {
+    assert.deepEqual(await imp('importCount', { secret: 'geheim-im-body' }), { ok: false, error: 'server_error' });
+  } finally { console.error = orig; }
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], /boom/);
+  assert.ok(!logged[0].includes(KEY) && !logged[0].includes('geheim-im-body'));
 });

@@ -197,6 +197,7 @@ export async function handle(body, env, deps) {
     }
     return await handler(body, env, deps, me);
   } catch (e) {
+    console.error('server_error:', e && e.message); // nie Anfrage-Inhalt loggen
     return fail('server_error');
   }
 }

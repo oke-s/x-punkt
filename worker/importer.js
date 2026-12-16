@@ -3,7 +3,7 @@ import * as q from './db.js';
 import { nameKey } from './rules.js';
 
 const ok = (data) => ({ ok: true, data });
-const fail = (error) => ({ ok: false, error });
+const fail = (error, detail) => (detail ? { ok: false, error, detail } : { ok: false, error });
 
 const TABLES = ['users', 'categories', 'points', 'proofs'];
 const str = (v) => (v == null ? '' : String(v));
@@ -63,13 +63,13 @@ async function put(body, db, deps) {
   if (!TABLES.includes(body.table) || !Array.isArray(body.rows)) return fail('invalid_input');
   const stmts = [];
   for (const row of body.rows) {
-    if (!row || typeof row !== 'object') return fail('invalid_input');
+    if (!row || typeof row !== 'object') return fail('invalid_input', { table: body.table, id: null });
     const s =
       body.table === 'users' ? await userStatement(db, row, deps)
       : body.table === 'categories' ? categoryStatement(db, row)
       : body.table === 'points' ? pointStatement(db, row)
       : proofStatement(db, row);
-    if (!s) return fail('invalid_input');
+    if (!s) return fail('invalid_input', { table: body.table, id: str(body.table === 'users' ? row.username : row.id) });
     stmts.push(s);
   }
   if (stmts.length) await db.batch(stmts); // alles oder nichts je Portion
@@ -105,6 +105,7 @@ export async function handleImport(body, env, deps) {
         return fail('unknown_action');
     }
   } catch (e) {
+    console.error('import server_error:', e && e.message); // nie Anfrage-Inhalt loggen
     return fail('server_error');
   }
 }

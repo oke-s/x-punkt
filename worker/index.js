@@ -40,7 +40,8 @@ export default {
     let result;
     try {
       result = await handleJson(body, env);
-    } catch {
+    } catch (e) {
+      console.error('server_error:', e && e.message); // nie Anfrage-Inhalt loggen
       result = { ok: false, error: 'server_error' };
     }
     return new Response(JSON.stringify(result), {

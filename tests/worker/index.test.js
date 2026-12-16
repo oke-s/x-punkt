@@ -38,3 +38,18 @@ test('POST routes to handler with CORS header', async () => {
   assert.match(res.headers.get('Content-Type'), /json/);
   assert.deepEqual(await res.json(), { ok: false, error: 'unauthorized' });
 });
+
+test('uncaught exception in the worker logs the message and returns server_error JSON', async () => {
+  const { worker, env } = await setup();
+  env.DB.prepare = () => { throw new Error('kaputt'); };
+  const logged = [];
+  const orig = console.error;
+  console.error = (...a) => logged.push(a.join(' '));
+  let res;
+  try {
+    res = await worker.fetch(post(JSON.stringify({ action: 'login', username: 'Anna', password: 'streng-geheim' })), env);
+  } finally { console.error = orig; }
+  assert.deepEqual(await res.json(), { ok: false, error: 'server_error' });
+  assert.ok(logged.some((l) => l.includes('kaputt')));
+  assert.ok(!logged.some((l) => l.includes('streng-geheim')));
+});
