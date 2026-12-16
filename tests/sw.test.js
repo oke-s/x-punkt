@@ -64,6 +64,6 @@ test('activate keeps x-punkt-proofs and the current shell cache, deletes others'
 
 test('sw shell lists admin.js and the cache is v12', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'sw.js'), 'utf8');
-  assert.match(src, /const CACHE = 'x-punkt-v12'/);
+  assert.match(src, /const CACHE = 'x-punkt-v13'/);
   assert.match(src, /^\s*'admin\.js',$/m);
 });
