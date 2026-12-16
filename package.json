@@ -4,6 +4,7 @@
   "engines": { "node": ">=23.4" },
   "scripts": {
     "test": "node --test \"tests/*.test.js\" \"tests/worker/*.test.js\"",
-    "dev": "node dev/server.js"
+    "dev": "node dev/server.js",
+    "import": "node scripts/import.js"
   }
 }

@@ -1,0 +1,9 @@
+name = "x-punkt"
+main = "worker/index.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "x-punkt"
+database_id = "HIER-EINTRAGEN"
+migrations_dir = "worker/migrations"

@@ -54,4 +54,4 @@ async function setupAs(opts, password = 'pw') {
   return { ...ctx, tokens, as };
 }
 
-module.exports = { freshDb, uid, setupWorker, setupAs };
+module.exports = { freshDb, uid, sha256Hex, setupWorker, setupAs };

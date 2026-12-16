@@ -1,15 +1,16 @@
 // Lokaler Entwicklungsserver: liefert app/ aus und beantwortet POST /api mit
-// derselben Logik wie Apps Script, aber mit In-Memory-Daten.
+// dem Worker-Code (worker/index.js) auf einer In-Memory-D1 (dev/d1.js).
 // Seed-Nutzer: Anna, Ben, Carla – Passwort jeweils "test".
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { handleRequest } = require('../backend/logic.js');
-const { createMemoryStore } = require('../backend/memoryStore.js');
+const { createD1, applyMigrations } = require('./d1.js');
+const { handleJson, productionDeps } = require('../worker/index.js');
+const dbm = require('../worker/db.js');
 
 const PORT = Number(process.env.PORT) || 8787;
-const DELAY = Number(process.env.DELAY) || 300; // z. B. DELAY=2000 npm run dev
+const DELAY = Number(process.env.DELAY) || 0; // z. B. DELAY=2000 npm run dev
 const APP_DIR = path.join(__dirname, '..', 'app');
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -21,28 +22,21 @@ const MIME = {
   '.svg': 'image/svg+xml',
 };
 
-const store = createMemoryStore({
-  users: ['Anna', 'Ben', 'Carla'].map((username) => ({ username, password: 'test' })),
-});
-const deps = {
-  sha256Hex: (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex'),
-  uuid: () => crypto.randomUUID(),
-  now: () => new Date().toISOString(),
-  withLock: (fn) => fn(),
-  // Beweisbilder im Speicher statt in Drive
-  files: new Map(),
-  saveFile(name, data) {
-    const id = crypto.randomUUID();
-    this.files.set(id, data);
-    return id;
-  },
-  readFile(id) {
-    return this.files.get(id);
-  },
-  trashFile(id) {
-    this.files.delete(id);
-  },
-};
+// In-Memory-D1 mit Seed; der Import gilt als abgeschlossen.
+const db = createD1();
+const ready = (async () => {
+  await applyMigrations(db);
+  for (const username of ['Anna', 'Ben', 'Carla']) {
+    const salt = crypto.randomUUID();
+    await dbm.insertUser(db, {
+      username,
+      salt,
+      hash: await productionDeps.sha256Hex(salt + ':test'),
+      is_admin: username === 'Anna' ? 1 : 0,
+    });
+  }
+  await dbm.setMeta(db, 'import_done', '1');
+})();
 
 function send(res, status, type, body) {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -55,14 +49,15 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && url.pathname === '/api') {
     let raw = '';
     req.on('data', (chunk) => { raw += chunk; });
-    req.on('end', () => {
+    req.on('end', async () => {
       let result;
       try {
-        result = handleRequest(JSON.parse(raw), store, deps);
+        await ready;
+        result = await handleJson(JSON.parse(raw), { DB: db });
       } catch {
         result = { ok: false, error: 'invalid_input' };
       }
-      setTimeout(() => send(res, 200, MIME['.json'], JSON.stringify(result)), DELAY); // Apps-Script-Latenz andeuten
+      setTimeout(() => send(res, 200, MIME['.json'], JSON.stringify(result)), DELAY); // Latenz andeuten, falls gewünscht
     });
     return;
   }
@@ -80,4 +75,4 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, () => console.log(`X-Punkt dev: http://localhost:${PORT}  (Anna/Ben/Carla, Passwort "test")`));
+ready.then(() => server.listen(PORT, () => console.log(`X-Punkt dev: http://localhost:${PORT}  (Anna/Ben/Carla, Passwort "test")`)));
