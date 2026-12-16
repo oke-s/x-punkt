@@ -2,7 +2,7 @@
 import * as q from './db.js';
 import {
   nameKey, cleanCategoryName, labelOf, cleanEmoji, parseAmount, computeRanking, newestFirst,
-  isCounted, isInvolved, MAX_CATEGORY_NAME, MAX_REASON, OPEN, APPROVED,
+  isCounted, isInvolved, MAX_CATEGORY_NAME, MAX_REASON, MAX_PROOFS, MAX_PROOF_CHARS, JPEG_BASE64, OPEN, APPROVED,
 } from './rules.js';
 
 const ok = (data) => ({ ok: true, data });
@@ -138,6 +138,34 @@ async function getCategory(body, { DB: db }, deps, me) {
   });
 }
 
+const publicProof = (b) => ({ id: b.id, uploaded_by: b.uploaded_by, created_at: b.created_at });
+
+async function addProof(body, { DB: db }, deps, me) {
+  const data = typeof body.data === 'string' ? body.data : '';
+  if (!JPEG_BASE64.test(data)) return fail('invalid_input');
+  if (data.length > MAX_PROOF_CHARS) return fail('too_large');
+  const point = await q.pointById(db, body.pointId);
+  if (!point || !(point.status === OPEN || isCounted(point))) return fail('not_found');
+  const proof = { id: deps.uuid(), point_id: point.id, uploaded_by: me.username, created_at: deps.now(), data };
+  // Die Obergrenze entscheidet das bedingte INSERT, nicht eine vorherige Zählung.
+  if (!(await q.insertProofLimited(db, proof, MAX_PROOFS))) return fail('too_many_proofs');
+  return ok(publicProof(proof));
+}
+
+async function getProof(body, { DB: db }) {
+  const proof = await q.proofById(db, body.id, true);
+  if (!proof) return fail('not_found');
+  return ok({ id: proof.id, mime: 'image/jpeg', data: proof.data });
+}
+
+async function deleteProof(body, { DB: db }, deps, me) {
+  const proof = await q.proofById(db, body.id);
+  if (!proof) return fail('not_found');
+  if (nameKey(proof.uploaded_by) !== nameKey(me.username)) return fail('not_allowed');
+  if (!(await q.deleteProof(db, proof.id))) return fail('not_found');
+  return ok({ id: proof.id });
+}
+
 // name -> [handler, needsAuth]
 const ACTIONS = {
   login: [login, false],
@@ -149,6 +177,9 @@ const ACTIONS = {
   addPoints: [addPoints, true],
   decidePoint: [decidePoint, true],
   withdrawPoint: [withdrawPoint, true],
+  addProof: [addProof, true],
+  getProof: [getProof, true],
+  deleteProof: [deleteProof, true],
 };
 
 export async function handle(body, env, deps) {
