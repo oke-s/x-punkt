@@ -1,7 +1,7 @@
 import { escapeHtml, lastEmoji } from './format.js';
 
 // Auswahl fürs Erstellen einer Kategorie. Keine Tiere: die sind für Personen reserviert.
-// Jedes Emoji hier muss die Backend-Prüfung (cleanEmoji in backend/logic.js) bestehen – siehe tests/emojis.test.js.
+// Jedes Emoji hier muss die Backend-Prüfung (cleanEmoji in worker/rules.js) bestehen – siehe tests/emojis.test.js.
 export const EMOJI_GROUPS = [
   {
     label: 'Essen & Trinken',

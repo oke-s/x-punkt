@@ -48,7 +48,7 @@ test('POST and cross-origin requests are not intercepted', () => {
   let intercepted = false;
   const respondWith = () => { intercepted = true; };
   listeners.fetch({ request: { method: 'POST', url: 'https://example.github.io/x' }, respondWith });
-  listeners.fetch({ request: { method: 'GET', url: 'https://script.google.com/macros/s/x/exec' }, respondWith });
+  listeners.fetch({ request: { method: 'GET', url: 'https://x-punkt.x-punkt.workers.dev/' }, respondWith });
   assert.equal(intercepted, false);
 });
 

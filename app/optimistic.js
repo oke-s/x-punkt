@@ -8,7 +8,7 @@ export function applyPending(data, pending) {
   return { ...data, open: sending.concat(data.open || []) };
 }
 
-// Antwort von addPoints (Zeile aus dem Sheet) als offenen Eintrag der vergebenden Person darstellen.
+// Antwort von addPoints (neue Zeile) als offenen Eintrag der vergebenden Person darstellen.
 export function openFromPoint(p) {
   return {
     id: p.id,

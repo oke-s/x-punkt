@@ -1,4 +1,4 @@
-// Nutzer-Aktionen. Antworten haben dieselbe Form wie backend/logic.js.
+// Nutzer-Aktionen. Antworten haben dieselbe Form wie im früheren Apps-Script-Backend.
 import * as q from './db.js';
 import { ADMIN_TABLE } from './admin.js';
 import {

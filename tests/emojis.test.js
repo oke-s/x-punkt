@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { cleanEmoji } = require('../backend/logic.js');
+const { cleanEmoji } = require('../worker/rules.js');
 
 const load = () => import('../app/emojis.js');
 

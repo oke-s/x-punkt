@@ -1,4 +1,4 @@
-// Reine Regeln, übernommen aus backend/logic.js.
+// Reine Regeln (ursprünglich aus dem Apps-Script-Backend übernommen).
 
 function normName(s) {
   return String(s == null ? '' : s).trim().toLowerCase();

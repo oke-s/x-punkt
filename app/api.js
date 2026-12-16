@@ -38,7 +38,7 @@ export async function call(action, params = {}) {
   const token = localStorage.getItem('xp_token') || undefined;
   let res;
   try {
-    // text/plain vermeidet den CORS-Preflight, den Apps Script nicht beantwortet.
+    // text/plain vermeidet den CORS-Preflight (spart eine Anfrage).
     const response = await fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
