@@ -31,6 +31,11 @@ function fakeDrive() {
       return {
         // createFile(blob) oder createFile(name, inhalt, mime) wie in Apps Script
         createFile: (a, content, mime) => makeFile(content === undefined ? a : { name: a, content, mime, getBytes: () => [], getDataAsString: () => content }, id),
+        getFiles: () => {
+          const hits = [...files.values()].filter((f) => f.folderId === id && !f.trashed);
+          let i = 0;
+          return { hasNext: () => i < hits.length, next: () => hits[i++] };
+        },
         getFilesByName: (name) => {
           const hits = [...files.values()].filter((f) => f.folderId === id && !f.trashed && f.blob.name === name);
           let i = 0;
@@ -47,7 +52,7 @@ function fakeDrive() {
 
 function fakeProperties() {
   const props = {};
-  const store = { getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); return store; } };
+  const store = { getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); return store; }, deleteProperty: (k) => { delete props[k]; return store; } };
   return { props, getScriptProperties: () => store };
 }
 
@@ -273,6 +278,29 @@ test('exportAll writes data and image files in resumable passes', () => {
   assert.deepEqual(logs, ['fertig']);
   assert.equal(ctx.DriveApp.files.size, count);
   assert.equal(Object.keys(exported()).length, 4);
+});
+
+test('exportAll after abort (READ_ONLY cleared) starts fresh: new snapshot, no stale image files', () => {
+  const { ctx, exported, props } = exportSetup(85);
+  const clock = () => { clock.t += 100000; return clock.t; };
+  clock.t = -100000;
+  ctx.Logger.log = () => {};
+  ctx.exportAll(clock);
+  assert.equal(props.EXPORT_NEXT, '80');
+  assert.deepEqual(Object.keys(exported()).sort(), ['bilder-1.json', 'bilder-2.json', 'daten.json']);
+  // Abbruch: READ_ONLY gelöscht, Nutzer schreiben weiter.
+  delete props.READ_ONLY;
+  const ss = ctx.SpreadsheetApp.getActiveSpreadsheet();
+  ss.getSheetByName('Punkte').appendRow(['pNEU', 'c1', 'Ben', 'Anna', 2, '', 't9', 'offen', '', '']);
+  // Neuer Lauf mit Beweisen weniger als zuvor: alte bilder-2.json dürfte nicht stehen bleiben.
+  ss.data.Beweise.splice(11);
+  ctx.exportAll();
+  assert.equal(props.READ_ONLY, '1');
+  const files = exported();
+  assert.deepEqual(Object.keys(files).sort(), ['bilder-1.json', 'daten.json']);
+  assert.ok(files['daten.json'].points.some((p) => p.id === 'pNEU'));
+  assert.equal(files['daten.json'].proofs.length, 10);
+  assert.equal(files['bilder-1.json'].length, 10);
 });
 
 test('exportAll with no proofs finishes in one pass', () => {

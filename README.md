@@ -47,7 +47,7 @@ Alle Daten (Nutzer, Kategorien, Punkte, Beweisbilder) werden verlustfrei überno
    - Ein abgebrochener Import lässt sich mit `--reset` neu starten: Das leert die Datenbank vorher (nur vor dem Abschließen möglich).
 5. **App umstellen:** Trage die Worker-URL in `app/config.js` bei `API_URL` ein und pushe auf `main`. Danach läuft die App auf dem neuen Backend.
 
-**Abbruch:** Wenn der Umzug nach dem Start des Exports abgebrochen werden muss, bleibt die alte App schreibgeschützt, bis du im Apps-Script-Editor unter **Projekteinstellungen → Skripteigenschaften** die Eigenschaft `READ_ONLY` löschst.
+**Abbruch:** Wenn der Umzug nach dem Start des Exports abgebrochen werden muss, bleibt die alte App schreibgeschützt, bis du im Apps-Script-Editor unter **Projekteinstellungen → Skripteigenschaften** die Eigenschaft `READ_ONLY` löschst. Soll der Umzug später neu beginnen, führe einfach `exportAll` erneut aus: War die App zwischenzeitlich beschreibbar, beginnt der Export von vorn (neuer Schnappschuss, der alte Inhalt des Ordners „X-Punkt Export“ landet im Drive-Papierkorb).
 
 Das alte `backend/` wird erst nach einem erfolgreichen Umzug entfernt.
 

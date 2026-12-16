@@ -129,6 +129,11 @@ function exportAll(clock) {
   lock.waitLock(30000);
   let snapshot = null;
   try {
+    // War die App beschreibbar (READ_ONLY fehlt, z. B. nach Abbruch), ist ein früherer Fortschritt veraltet:
+    // Er wird verworfen und es wird ein neuer Schnappschuss genommen.
+    if (props.getProperty('READ_ONLY') !== '1') {
+      [EXPORT_NEXT_KEY, EXPORT_MISSING_KEY, EXPORT_FAILS_KEY].forEach((k) => props.deleteProperty(k));
+    }
     props.setProperty('READ_ONLY', '1');
     if (props.getProperty(EXPORT_NEXT_KEY) === null) {
       snapshot = {
@@ -142,6 +147,9 @@ function exportAll(clock) {
     lock.releaseLock();
   }
   if (snapshot) {
+    // Reste eines früheren Exports (daten.json, bilder-*.json) dürfen sich nicht mit dem neuen mischen.
+    const stale = folder.getFiles();
+    while (stale.hasNext()) stale.next().setTrashed(true);
     writeFile('daten.json', snapshot);
     props.setProperty(EXPORT_NEXT_KEY, '0');
     props.setProperty(EXPORT_MISSING_KEY, '0');
