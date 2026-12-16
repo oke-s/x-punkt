@@ -98,6 +98,9 @@ function setupSheets() {
 const EXPORT_FOLDER_KEY = 'EXPORT_FOLDER_ID';
 const EXPORT_NEXT_KEY = 'EXPORT_NEXT';
 const EXPORT_MISSING_KEY = 'EXPORT_MISSING';
+const EXPORT_FAIL_ID_KEY = 'EXPORT_FAIL_ID';
+const EXPORT_FAIL_COUNT_KEY = 'EXPORT_FAIL_COUNT';
+const EXPORT_MAX_FAILS = 3;
 const EXPORT_BATCH = 40;
 const EXPORT_PASS_MS = 4.5 * 60 * 1000;
 
@@ -168,7 +171,14 @@ function exportAll(clock) {
       } catch (e) {
         // Nur "Datei fehlt" zählt als fehlendes Bild; jeder andere Fehler bricht den Durchgang ab
         // (Fortschritt bleibt, der Stapel wird beim nächsten Lauf wiederholt).
-        if (!isNotFound(e)) throw e;
+        if (!isNotFound(e)) {
+          // Unbekannter Fehlertext (z. B. übersetzt): dieselbe Datei dreimal in Folge fehlgeschlagen = fehlt.
+          const same = props.getProperty(EXPORT_FAIL_ID_KEY) === id;
+          const count = (same ? Number(props.getProperty(EXPORT_FAIL_COUNT_KEY)) || 0 : 0) + 1;
+          props.setProperty(EXPORT_FAIL_ID_KEY, id);
+          props.setProperty(EXPORT_FAIL_COUNT_KEY, String(count));
+          if (count < EXPORT_MAX_FAILS) throw new Error('Export bleibt bei Beweis ' + id + ' hängen (Versuch ' + count + '): ' + (e && e.message));
+        }
         Logger.log('Bild fehlt in Drive: Beweis ' + id);
         batchMissing++;
       }
@@ -177,6 +187,8 @@ function exportAll(clock) {
     writeFile('bilder-' + (Math.floor(index / EXPORT_BATCH) + 1) + '.json', batch);
     index += batch.length;
     missing += batchMissing;
+    props.setProperty(EXPORT_FAIL_ID_KEY, '');
+    props.setProperty(EXPORT_FAIL_COUNT_KEY, '0');
     props.setProperty(EXPORT_NEXT_KEY, String(index));
     props.setProperty(EXPORT_MISSING_KEY, String(missing));
   }

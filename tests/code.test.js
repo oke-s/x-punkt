@@ -395,3 +395,40 @@ test('exportAll: only a missing Drive file counts as missing image; other errors
   ctx.exportAll();
   assert.equal(logs[logs.length - 1], 'fertig (1 Bild(er) fehlen in Drive)');
 });
+
+test('exportAll: an unrecognised (localized) read error is retried twice, then counted as missing', () => {
+  const { ctx, exported, props } = exportSetup(5);
+  const logs = [];
+  ctx.Logger.log = (m) => logs.push(m);
+  const sheet = ctx.SpreadsheetApp.getActiveSpreadsheet().data.Beweise;
+  const badId = sheet[2][2];
+  const realGet = ctx.DriveApp.getFileById;
+  ctx.DriveApp.getFileById = (id) => { if (id === badId) throw new Error('Ausnahme: Kein Element mit der angegebenen Kennung vorhanden'); return realGet(id); };
+  for (let pass = 1; pass <= 2; pass++) {
+    assert.throws(() => ctx.exportAll(), (e) => e.message.includes('b2') && e.message.includes('Kein Element'));
+    assert.equal(props.EXPORT_NEXT, '0');
+  }
+  ctx.exportAll();
+  assert.equal(exported()['bilder-1.json'][1].data, '');
+  assert.equal(logs[logs.length - 1], 'fertig (1 Bild(er) fehlen in Drive)');
+  assert.ok(logs.some((m) => m.includes('b2')));
+  assert.ok(!props.EXPORT_FAIL_ID);
+});
+
+test('exportAll: a transient read error that succeeds on retry is not counted as missing', () => {
+  const { ctx, exported, props } = exportSetup(5);
+  const logs = [];
+  ctx.Logger.log = (m) => logs.push(m);
+  const sheet = ctx.SpreadsheetApp.getActiveSpreadsheet().data.Beweise;
+  const badId = sheet[2][2];
+  const realGet = ctx.DriveApp.getFileById;
+  let fail = true;
+  ctx.DriveApp.getFileById = (id) => { if (id === badId && fail) throw new Error('Service error: Drive'); return realGet(id); };
+  assert.throws(() => ctx.exportAll(), /b2/);
+  fail = false;
+  ctx.exportAll();
+  assert.ok(exported()['bilder-1.json'][1].data);
+  assert.equal(logs[logs.length - 1], 'fertig');
+  // Zähler wurde zurückgesetzt: ein späterer einzelner Fehler derselben Datei zählt wieder bei 1.
+  assert.ok(!props.EXPORT_FAIL_ID);
+});
