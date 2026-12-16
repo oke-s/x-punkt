@@ -1,0 +1,167 @@
+// Nutzer-Aktionen. Antworten haben dieselbe Form wie backend/logic.js.
+import * as q from './db.js';
+import {
+  nameKey, cleanCategoryName, labelOf, cleanEmoji, parseAmount, computeRanking, newestFirst,
+  isCounted, isInvolved, MAX_CATEGORY_NAME, MAX_REASON, OPEN, APPROVED,
+} from './rules.js';
+
+const ok = (data) => ({ ok: true, data });
+const fail = (error) => ({ ok: false, error });
+
+async function login(body, { DB: db }, deps) {
+  const user = await q.userByName(db, body.username);
+  const password = String(body.password == null ? '' : body.password);
+  if (!user || !password || !user.hash) return fail('bad_login');
+  if ((await deps.sha256Hex(user.salt + ':' + password)) !== user.hash) return fail('bad_login');
+  let token = user.token;
+  if (!token) {
+    token = deps.uuid() + deps.uuid();
+    await q.updateUser(db, user.username, { token });
+  }
+  return ok({ token, username: user.username, admin: !!user.is_admin });
+}
+
+async function whoami(body, { DB: db }, deps, me) {
+  return ok({ username: me.username, admin: !!me.is_admin });
+}
+
+async function listUsers(body, { DB: db }) {
+  return ok((await q.listUsers(db)).map((u) => u.username));
+}
+
+async function listCategories(body, { DB: db }, deps, me) {
+  const [categories, open] = await Promise.all([q.listCategories(db), q.openCountsFor(db, me.username)]);
+  return ok(
+    categories
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        label: labelOf(c.name),
+        created_by: c.created_by,
+        emoji: c.emoji || '',
+        openForMe: open[c.id] || 0,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }))
+  );
+}
+
+async function createCategory(body, { DB: db }, deps, me) {
+  const name = cleanCategoryName(body.name);
+  if (!name || name.length > MAX_CATEGORY_NAME) return fail('invalid_input');
+  const emoji = cleanEmoji(body.emoji);
+  if (emoji === null) return fail('invalid_emoji');
+  const category = { id: deps.uuid(), name, created_by: me.username, created_at: deps.now(), emoji };
+  if (!(await q.insertCategory(db, category))) return fail('duplicate');
+  return ok({ ...category, label: labelOf(name) });
+}
+
+async function addPoints(body, { DB: db }, deps, me) {
+  const category = await q.categoryById(db, body.categoryId);
+  if (!category) return fail('not_found');
+  const to = await q.userByName(db, body.to);
+  if (!to) return fail('invalid_input');
+  if (nameKey(to.username) === nameKey(me.username)) return fail('self_points');
+  const amount = parseAmount(body.amount);
+  if (amount === null) return fail('invalid_input');
+  const reason = String(body.reason == null ? '' : body.reason).trim();
+  if (reason.length > MAX_REASON) return fail('invalid_input');
+  const point = {
+    id: deps.uuid(),
+    category_id: category.id,
+    from_user: me.username,
+    to_user: to.username,
+    amount,
+    reason,
+    created_at: deps.now(),
+    status: OPEN,
+    decided_by: '',
+    decided_at: '',
+  };
+  await q.insertPoint(db, point);
+  return ok(point);
+}
+
+// Bedingtes UPDATE: nur aus `offen`, sonst hat jemand anderes schneller entschieden.
+async function decide(db, deps, me, point, status) {
+  const fields = { status, decided_by: me.username, decided_at: deps.now() };
+  if (!(await q.decidePoint(db, point.id, status, fields.decided_by, fields.decided_at))) return fail('already_decided');
+  return ok({ ...point, ...fields });
+}
+
+async function decidePoint(body, { DB: db }, deps, me) {
+  const status = body.decision === 'approve' ? APPROVED : body.decision === 'reject' ? 'abgelehnt' : null;
+  if (!status) return fail('invalid_input');
+  const point = await q.pointById(db, body.id);
+  if (!point) return fail('not_found');
+  if (point.status !== OPEN) return fail('already_decided');
+  if (isInvolved(point, me.username)) return fail('not_allowed');
+  return decide(db, deps, me, point, status);
+}
+
+async function withdrawPoint(body, { DB: db }, deps, me) {
+  const point = await q.pointById(db, body.id);
+  if (!point) return fail('not_found');
+  if (point.status !== OPEN) return fail('already_decided');
+  if (nameKey(point.from_user) !== nameKey(me.username)) return fail('not_allowed');
+  return decide(db, deps, me, point, 'zurückgezogen');
+}
+
+async function getCategory(body, { DB: db }, deps, me) {
+  const category = await q.categoryById(db, body.id);
+  if (!category) return fail('not_found');
+  const [all, users, proofs] = await Promise.all([
+    q.pointsOfCategory(db, category.id),
+    q.listUsers(db),
+    q.proofsOfCategory(db, category.id),
+  ]);
+  const byPoint = {};
+  proofs.forEach((b) => {
+    (byPoint[b.point_id] = byPoint[b.point_id] || []).push({ id: b.id, uploaded_by: b.uploaded_by, created_at: b.created_at });
+  });
+  const counted = all.filter(isCounted);
+  const base = (p) => ({ from: p.from_user, to: p.to_user, amount: Number(p.amount), reason: p.reason || '', created_at: p.created_at });
+  return ok({
+    category: { id: category.id, name: category.name, label: labelOf(category.name), emoji: category.emoji || '' },
+    ranking: computeRanking(users.map((u) => u.username), counted),
+    history: newestFirst(counted).map((p) => ({
+      id: p.id, ...base(p), approved_by: p.decided_by || '', proofs: byPoint[p.id] || [],
+    })),
+    open: newestFirst(all.filter((p) => p.status === OPEN)).map((p) => ({
+      id: p.id,
+      ...base(p),
+      canDecide: !isInvolved(p, me.username),
+      canWithdraw: nameKey(p.from_user) === nameKey(me.username),
+      proofs: byPoint[p.id] || [],
+    })),
+  });
+}
+
+// name -> [handler, needsAuth]
+const ACTIONS = {
+  login: [login, false],
+  whoami: [whoami, true],
+  listUsers: [listUsers, true],
+  listCategories: [listCategories, true],
+  createCategory: [createCategory, true],
+  getCategory: [getCategory, true],
+  addPoints: [addPoints, true],
+  decidePoint: [decidePoint, true],
+  withdrawPoint: [withdrawPoint, true],
+};
+
+export async function handle(body, env, deps) {
+  try {
+    body = body || {};
+    const entry = Object.prototype.hasOwnProperty.call(ACTIONS, body.action) ? ACTIONS[body.action] : null;
+    if (!entry) return fail('unknown_action');
+    const [handler, needsAuth] = entry;
+    let me = null;
+    if (needsAuth) {
+      me = await q.userByToken(env.DB, body.token);
+      if (!me) return fail('unauthorized');
+    }
+    return await handler(body, env, deps, me);
+  } catch (e) {
+    return fail('server_error');
+  }
+}
