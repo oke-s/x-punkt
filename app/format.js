@@ -112,6 +112,7 @@ const MESSAGES = {
   network: 'Keine Verbindung zum Server.',
   self_points: 'Du kannst dir nicht selbst Punkte geben.',
   not_allowed: 'Das darfst du hier nicht.',
+  not_member: 'Du bist (oder die Person ist) kein Mitglied dieser Kategorie.',
   already_decided: 'Darüber wurde schon entschieden.',
   too_large: 'Das Bild ist zu groß.',
   too_many_proofs: 'Mehr als 5 Bilder pro Punkt gehen nicht.',

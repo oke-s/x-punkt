@@ -3,7 +3,7 @@ import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial
 import { emojiPickerHtml, bindEmojiPicker } from './emojis.js';
 import { renderAdmin } from './admin.js';
 import { readCache, writeCache, clearCache, loadWithCache } from './cache.js';
-import { applyPending, openFromPoint } from './optimistic.js';
+import { applyPending, openFromPoint, savedPointEffect } from './optimistic.js';
 import { createProofCache, prepareImage, base64ToBlob } from './proofs.js';
 import { reactionRow, toggleReaction, summarize, myEmoji, serialByKey } from './reactions.js';
 
@@ -179,6 +179,9 @@ function openNewCategory() {
       <div class="chips">${SUGGESTIONS.map((s) => `<button type="button" class="chip" data-name="${escapeHtml(s.name)}" data-emoji="${escapeHtml(s.emoji)}">${escapeHtml(s.emoji)} ${escapeHtml(s.name)}</button>`).join('')}</div>
       <h3 class="emoji-title">Emoji <span class="muted">(optional)</span></h3>
       ${emojiPickerHtml()}
+      <h3 class="emoji-title">Wer macht mit?</h3>
+      <p class="muted" style="margin:0 4px 8px">Du bist automatisch dabei.</p>
+      <div class="chips" id="cat-people"></div>
       <p class="error" id="cat-error"></p>
       <button class="btn block" type="submit">Erstellen</button>
     </form>`);
@@ -190,6 +193,15 @@ function openNewCategory() {
     sheet.querySelector('#cat-tile').textContent = emoji || (n ? initial(n) : '?');
   };
   const pick = bindEmojiPicker(sheet, form, (e) => { emoji = e; update(); });
+  const invited = new Set();
+  const drawPeople = () => {
+    const el = sheet.querySelector('#cat-people');
+    if (!usersCache) { el.innerHTML = '<span class="muted">lade …</span>'; return; }
+    el.innerHTML = peopleChips(usersCache.filter((u) => !sameName(u, currentUser())), invited);
+    bindPeopleChips(el, invited);
+  };
+  drawPeople();
+  if (!usersCache) loadUsers().then(drawPeople);
   form.name.addEventListener('input', update);
   sheet.querySelectorAll('[data-name]').forEach((b) =>
     b.addEventListener('click', () => { form.name.value = b.dataset.name; form.ownEmoji.value = ''; pick(b.dataset.emoji); form.name.focus(); })
@@ -200,7 +212,7 @@ function openNewCategory() {
     errEl.textContent = '';
     try {
       const cat = await busy(form.querySelector('[type=submit]'), 'Einen Moment …', () =>
-        call('createCategory', { name: form.name.value, emoji })
+        call('createCategory', { name: form.name.value, emoji, members: [...invited] })
       );
       const cats = readCache(store, 'cats');
       if (cats) {
@@ -305,19 +317,23 @@ function drawCategory() {
   const data = applyPending(shown.data, pendingByCat.get(shown.categoryId) || []);
   const { category, ranking, history } = data;
   const open = data.open || [];
+  // Ältere Antworten (Cache, alter Worker) kennen keine Mitglieder: dann wie bisher alle.
+  const isMember = data.isMember !== false;
+  const outsiders = data.members && usersCache ? usersCache.filter((u) => !data.members.some((m) => sameName(m, u))) : [];
   const mine = ranking.find((r) => r.username === me);
   const groups = groupByDay(history);
   body.innerHTML = `
     <div class="hero"><span class="tile big">${escapeHtml(categoryTile(category))}</span><h1>${escapeHtml(category.label)}</h1></div>
+    ${isMember ? '' : '<p class="notice">Du bist in dieser Kategorie kein Mitglied – du kannst zuschauen und reagieren.</p>'}
     ${
       open.length
         ? `<h2>Wartet auf Bestätigung</h2><ul class="history">${open.map((o) => openItem(o, me)).join('')}</ul>`
         : ''
     }
-    <div class="stats">
+    ${isMember ? `<div class="stats">
       <div class="card stat"><span>Deine ${escapeHtml(category.label)}e</span><b>${String(mine ? mine.points : 0).replace("-", "−")}</b></div>
       <div class="card stat"><span>Dein Platz</span><b>${mine ? `${mine.rank}.` : '–'} <small class="muted" style="font-size:.9rem">von ${ranking.length}</small></b></div>
-    </div>
+    </div>` : ''}
     <h2>Rangliste</h2>
     <ol class="ranking">
       ${ranking
@@ -330,6 +346,7 @@ function drawCategory() {
         )
         .join('')}
     </ol>
+    ${isMember && outsiders.length ? '<div class="actions-bottom"><button class="btn soft block" id="add-people">＋ Leute hinzufügen</button></div>' : ''}
     <h2>Verlauf</h2>
     ${
       groups.length
@@ -341,8 +358,11 @@ function drawCategory() {
             .join('')
         : '<p class="empty">Noch keine Punkte vergeben.</p>'
     }
-    <button class="fab" id="give" ${usersCache ? '' : 'disabled'}>＋ ${escapeHtml(category.label)} vergeben</button>`;
-  document.getElementById('give').addEventListener('click', () => openGiveDialog(category));
+    ${isMember ? `<button class="fab" id="give" ${data.members || usersCache ? '' : 'disabled'}>＋ ${escapeHtml(category.label)} vergeben</button>` : ''}`;
+  const give = document.getElementById('give');
+  if (give) give.addEventListener('click', () => openGiveDialog(category, data));
+  const add = document.getElementById('add-people');
+  if (add) add.addEventListener('click', () => openAddPeople(shown.categoryId, outsiders));
   body.querySelectorAll('[data-decide]').forEach((b) =>
     b.addEventListener('click', () => resolveOpen(b, 'decidePoint', { id: b.dataset.id, decision: b.dataset.decide }))
   );
@@ -473,16 +493,15 @@ function loadUsers() {
     fetcher: () => call('listUsers'),
     onData: (users) => {
       usersCache = users;
-      const give = document.getElementById('give');
-      if (give) give.disabled = false;
+      if (shown) drawCategory(); // Vergeben-Button freigeben, „Leute hinzufügen“ zeigen
     },
     onError: () => {}, // Hinweis kommt schon über die Kategorie-Anfrage
   });
 }
 
-function openGiveDialog(category) {
+function openGiveDialog(category, data) {
   const me = currentUser();
-  const others = usersCache.filter((u) => u.trim().toLowerCase() !== String(me).trim().toLowerCase());
+  const others = (data.members || usersCache || []).filter((u) => !sameName(u, me));
   const last = localStorage.getItem('xp_last_to');
   const preselect = others.includes(last) ? last : others[0];
   const sheet = openSheet(`
@@ -511,7 +530,7 @@ function openGiveDialog(category) {
         <div class="thumbs" id="g-thumbs"></div>
         <button type="button" class="pick" id="g-pick">📷 Beweisbild hinzufügen</button>
         <input type="file" accept="image/*" multiple hidden id="g-file"></div>
-      <p class="muted" style="margin:0 4px">Zählt, sobald jemand Unbeteiligtes bestätigt.</p>
+      <p class="muted" style="margin:0 4px">${data.needsApproval === false ? 'Zählt sofort.' : 'Zählt, sobald jemand Unbeteiligtes bestätigt.'}</p>
       <p class="error" id="g-error"></p>
       <button type="submit" class="btn block" id="g-save">Vergeben</button>
     </form>`);
@@ -593,8 +612,9 @@ async function savePoints(categoryId, entry, images = []) {
   if (rest.length) pendingByCat.set(categoryId, rest);
   else pendingByCat.delete(categoryId);
 
-  if (saved) {
+  if (saved && savedPointEffect(saved) === 'open') {
     // Offenen Eintrag in den gespeicherten Stand übernehmen, damit nichts flackert.
+    // Sofort gezählte Punkte bringt das Neuladen in Verlauf und Rangliste.
     const key = `cat:${categoryId}`;
     const cached = readCache(store, key);
     if (cached) writeCache(store, key, { ...cached, open: [{ ...openFromPoint(saved), proofs }, ...(cached.open || [])] });
@@ -614,6 +634,45 @@ async function savePoints(categoryId, entry, images = []) {
   if (cached) shown.data = cached;
   drawCategory();
   showFlash();
+}
+
+// ---------- Mitglieder ----------
+
+function peopleChips(names, selected) {
+  return names
+    .map((u) => `<label class="chip"><input type="checkbox" value="${escapeHtml(u)}" ${selected.has(u) ? 'checked' : ''}>${escapeHtml(u)}</label>`)
+    .join('');
+}
+
+function bindPeopleChips(el, selected) {
+  el.querySelectorAll('input[type=checkbox]').forEach((box) =>
+    box.addEventListener('change', () => { if (box.checked) selected.add(box.value); else selected.delete(box.value); })
+  );
+}
+
+function openAddPeople(categoryId, outsiders) {
+  const chosen = new Set();
+  const sheet = openSheet(`<form class="stack">
+      <h2>Leute hinzufügen</h2>
+      <p class="muted" style="margin:0 4px">Wer hinzugefügt wird, ist sofort dabei.</p>
+      <div class="chips" id="add-chips">${peopleChips(outsiders, chosen)}</div>
+      <p class="error" id="add-error"></p>
+      <button type="submit" class="btn block">Hinzufügen</button>
+    </form>`);
+  bindPeopleChips(sheet.querySelector('#add-chips'), chosen);
+  const form = sheet.querySelector('form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = sheet.querySelector('#add-error');
+    if (!chosen.size) { errEl.textContent = 'Bitte mindestens eine Person auswählen.'; return; }
+    try {
+      await busy(form.querySelector('[type=submit]'), 'Einen Moment …', () => call('addMembers', { categoryId, usernames: [...chosen] }));
+      sheet.close();
+      if (shown && shown.categoryId === categoryId) renderCategory(categoryId);
+    } catch (err) {
+      errEl.textContent = errText(err);
+    }
+  });
 }
 
 // ---------- Beweisbilder ----------

@@ -147,3 +147,8 @@ test('errorMessage knows maintenance', async () => {
   const { errorMessage } = await load();
   assert.equal(errorMessage('maintenance'), 'Gerade wird umgezogen – bitte in ein paar Minuten nochmal.');
 });
+
+test('errorMessage explains not_member', async () => {
+  const { errorMessage } = await load();
+  assert.equal(errorMessage('not_member'), 'Du bist (oder die Person ist) kein Mitglied dieser Kategorie.');
+});

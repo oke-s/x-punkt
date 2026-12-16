@@ -22,3 +22,8 @@ export function openFromPoint(p) {
     proofs: [],
   };
 }
+
+// Antwort von addPoints: offen (wartet auf Bestätigung) oder sofort gezählt (Kategorie mit zwei Mitgliedern).
+export function savedPointEffect(p) {
+  return p && p.status === 'bestätigt' ? 'counted' : 'open';
+}

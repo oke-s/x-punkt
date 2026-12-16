@@ -49,3 +49,9 @@ test('openFromPoint maps a server point row to an open entry for its giver', asy
     { id: 'p9', from: 'Anna', to: 'Ben', amount: -2, reason: 'r', created_at: 't', canDecide: false, canWithdraw: true, proofs: [] }
   );
 });
+
+test('savedPointEffect: open points wait, approved ones count', async () => {
+  const { savedPointEffect } = await load();
+  assert.equal(savedPointEffect({ status: 'offen' }), 'open');
+  assert.equal(savedPointEffect({ status: 'bestätigt' }), 'counted');
+});
