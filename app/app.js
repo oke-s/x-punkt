@@ -680,6 +680,7 @@ function route() {
   meEl.dataset.initial = animal(currentUser());
   document.getElementById('admin-link').hidden = !isAdmin();
   if (location.hash === '#/admin') {
+    renderId++; // späte Antworten von Start- oder Kategorie-Ansicht verwerfen
     return renderAdmin({ view, openSheet, busy, errText, loadProofBlob, clearCaches: () => clearCache(store), isAdmin: isAdmin() });
   }
   const m = location.hash.match(/^#\/k\/(.+)$/);
