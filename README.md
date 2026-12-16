@@ -14,7 +14,7 @@ Ranglisten für dich und deine Freunde. Jeder kann Kategorien anlegen (z. B. „
    - `CLOUDFLARE_API_TOKEN` ← der API-Token
    - `CLOUDFLARE_ACCOUNT_ID` ← die Account-ID
 5. Pushe auf `main`. Der Workflow „Worker deployen“ (`.github/workflows/worker.yml`) führt die Tests aus, wendet die D1-Migrationen an und deployt den Worker. Solange in `wrangler.toml` noch `HIER-EINTRAGEN` steht, wird das Deployen übersprungen. Danach steht der Worker unter einer URL wie `https://x-punkt.<dein-subdomain>.workers.dev`.
-6. Setze den **Import-Schlüssel** als Worker-Secret (denke dir ein langes Zufallspasswort aus, er wird nur für den Umzug gebraucht):
+6. Melde dich einmalig bei Cloudflare an (im Repo-Ordner): `npx wrangler login`. Setze dann den **Import-Schlüssel** als Worker-Secret (denke dir ein langes Zufallspasswort aus, er wird nur für den Umzug gebraucht):
 
    ```bash
    npx wrangler secret put IMPORT_KEY
@@ -42,9 +42,12 @@ Alle Daten (Nutzer, Kategorien, Punkte, Beweisbilder) werden verlustfrei überno
 
    - `<Ordner>`: der entpackte Export; `<Worker-URL>`: die URL des Workers; `<Name>`: der Nutzername, der Admin werden soll (muss im Export vorkommen).
    - Das Skript fragt den **Import-Schlüssel** ab (die Eingabe bleibt unsichtbar), überträgt alles in Blöcken und vergleicht danach die Anzahl der Zeilen pro Tabelle mit dem Export.
+   - Beweise, deren Bild im Export fehlt (Meldung „fehlen in Drive“), werden mit einer Warnung übersprungen; die Zählprüfung erwartet dann entsprechend weniger Beweise, der Rest wird normal importiert.
    - Stimmen die Zahlen, fragt es **„Abschließen? (j/n)“**. Mit `j` wird der Import beendet, der Worker nimmt Anfragen an und der Import-Weg ist gesperrt. Mit `n` kannst du später erneut importieren.
    - Ein abgebrochener Import lässt sich mit `--reset` neu starten: Das leert die Datenbank vorher (nur vor dem Abschließen möglich).
 5. **App umstellen:** Trage die Worker-URL in `app/config.js` bei `API_URL` ein und pushe auf `main`. Danach läuft die App auf dem neuen Backend.
+
+**Abbruch:** Wenn der Umzug nach dem Start des Exports abgebrochen werden muss, bleibt die alte App schreibgeschützt, bis du im Apps-Script-Editor unter **Projekteinstellungen → Skripteigenschaften** die Eigenschaft `READ_ONLY` löschst.
 
 Das alte `backend/` wird erst nach einem erfolgreichen Umzug entfernt.
 

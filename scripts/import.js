@@ -44,7 +44,8 @@ function loadExport(dir, admin) {
     if (images.has(String(p.id)) && images.get(String(p.id))) rows.proofs.push({ ...p, data: images.get(String(p.id)) });
     else missing.push(p.id);
   }
-  const expected = Object.fromEntries(TABLES.map((t) => [t, data[t].length]));
+  // Erwartet wird, was tatsächlich gesendet wird: Beweise ohne Bild fehlen im Export und werden übersprungen.
+  const expected = Object.fromEntries(TABLES.map((t) => [t, rows[t].length]));
   return { rows, expected, missing };
 }
 
@@ -83,7 +84,7 @@ async function main() {
     return 1;
   }
   const { rows, expected, missing } = loadExport(opts.dir, opts.admin);
-  if (missing.length) console.warn(`Warnung: ${missing.length} Beweis(e) ohne Bild im Export (werden nicht importiert): ${missing.join(', ')}`);
+  if (missing.length) console.warn(`Warnung: ${missing.length} Beweis(e) ohne Bild im Export, werden übersprungen (erwartete Anzahl entsprechend angepasst): ${missing.join(', ')}`);
 
   const importKey = await ask('Import-Schlüssel: ', true);
   const call = async (action, params = {}) => {
@@ -120,4 +121,8 @@ async function main() {
   return 0;
 }
 
-main().then((code) => process.exit(code), (e) => { console.error(e.message); process.exit(1); });
+module.exports = { loadExport };
+
+if (require.main === module) {
+  main().then((code) => process.exit(code), (e) => { console.error(e.message); process.exit(1); });
+}
