@@ -15,6 +15,7 @@ const SHELL = [
   'optimistic.js',
   'proofs.js',
   'reactions.js',
+  'members.js',
   'config.js',
   'manifest.webmanifest',
   'icons/icon.svg',

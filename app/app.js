@@ -4,6 +4,7 @@ import { emojiPickerHtml, bindEmojiPicker } from './emojis.js';
 import { renderAdmin } from './admin.js';
 import { readCache, writeCache, clearCache, loadWithCache } from './cache.js';
 import { applyPending, openFromPoint, savedPointEffect } from './optimistic.js';
+import { recipientsOf } from './members.js';
 import { createProofCache, prepareImage, base64ToBlob } from './proofs.js';
 import { reactionRow, toggleReaction, summarize, myEmoji, serialByKey } from './reactions.js';
 
@@ -320,11 +321,14 @@ function drawCategory() {
   // Ältere Antworten (Cache, alter Worker) kennen keine Mitglieder: dann wie bisher alle.
   const isMember = data.isMember !== false;
   const outsiders = data.members && usersCache ? usersCache.filter((u) => !data.members.some((m) => sameName(m, u))) : [];
+  // Allein in der Kategorie: niemand, an den man vergeben könnte.
+  const alone = Boolean(data.members) && !recipientsOf(data.members, usersCache, me).length;
   const mine = ranking.find((r) => r.username === me);
   const groups = groupByDay(history);
   body.innerHTML = `
     <div class="hero"><span class="tile big">${escapeHtml(categoryTile(category))}</span><h1>${escapeHtml(category.label)}</h1></div>
     ${isMember ? '' : '<p class="notice">Du bist in dieser Kategorie kein Mitglied – du kannst zuschauen und reagieren.</p>'}
+    ${isMember && alone ? '<p class="notice">Du bist noch allein hier – füg Leute hinzu, um Punkte zu vergeben.</p>' : ''}
     ${
       open.length
         ? `<h2>Wartet auf Bestätigung</h2><ul class="history">${open.map((o) => openItem(o, me)).join('')}</ul>`
@@ -358,7 +362,7 @@ function drawCategory() {
             .join('')
         : '<p class="empty">Noch keine Punkte vergeben.</p>'
     }
-    ${isMember ? `<button class="fab" id="give" ${data.members || usersCache ? '' : 'disabled'}>＋ ${escapeHtml(category.label)} vergeben</button>` : ''}`;
+    ${isMember && !alone ? `<button class="fab" id="give" ${data.members || usersCache ? '' : 'disabled'}>＋ ${escapeHtml(category.label)} vergeben</button>` : ''}`;
   const give = document.getElementById('give');
   if (give) give.addEventListener('click', () => openGiveDialog(category, data));
   const add = document.getElementById('add-people');
@@ -501,7 +505,7 @@ function loadUsers() {
 
 function openGiveDialog(category, data) {
   const me = currentUser();
-  const others = (data.members || usersCache || []).filter((u) => !sameName(u, me));
+  const others = recipientsOf(data.members, usersCache, me);
   const last = localStorage.getItem('xp_last_to');
   const preselect = others.includes(last) ? last : others[0];
   const sheet = openSheet(`

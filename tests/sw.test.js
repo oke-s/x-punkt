@@ -67,4 +67,5 @@ test('sw shell lists admin.js and reactions.js and the cache is v16', () => {
   assert.match(src, /const CACHE = 'x-punkt-v16'/);
   assert.match(src, /^\s*'admin\.js',$/m);
   assert.match(src, /^\s*'reactions\.js',$/m);
+  assert.match(src, /^\s*'members\.js',$/m);
 });
