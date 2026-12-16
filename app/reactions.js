@@ -33,3 +33,23 @@ export function reactionRow(pointId, reactions, me) {
   });
   return `<div class="reactions">${buttons.join('')}</div>`;
 }
+
+// Die eigene Reaktion ('' = keine).
+export function myEmoji(reactions, me) {
+  const mine = (reactions || []).find((r) => same(r.username, me));
+  return mine ? mine.emoji : '';
+}
+
+// Führt Aufgaben mit gleichem Schlüssel nacheinander aus (verschiedene Schlüssel parallel).
+// So erreicht jede Anfrage den Server erst, wenn die vorige beantwortet ist.
+export function serialByKey() {
+  const tails = new Map();
+  return (key, task) => {
+    const prev = tails.get(key) || Promise.resolve();
+    const run = prev.then(task, task);
+    const tail = run.catch(() => {});
+    tails.set(key, tail);
+    tail.then(() => { if (tails.get(key) === tail) tails.delete(key); });
+    return run;
+  };
+}

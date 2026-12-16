@@ -5,7 +5,7 @@ import { renderAdmin } from './admin.js';
 import { readCache, writeCache, clearCache, loadWithCache } from './cache.js';
 import { applyPending, openFromPoint } from './optimistic.js';
 import { createProofCache, prepareImage, base64ToBlob } from './proofs.js';
-import { reactionRow, toggleReaction, summarize } from './reactions.js';
+import { reactionRow, toggleReaction, summarize, myEmoji, serialByKey } from './reactions.js';
 
 const view = document.getElementById('view');
 const topbar = document.getElementById('topbar');
@@ -361,7 +361,9 @@ function drawCategory() {
 
 // ---------- Reaktionen ----------
 const LONG_PRESS_MS = 500;
-const reactSeq = new Map(); // pointId -> laufende Nummer, nur die letzte Antwort zählt
+const reactSeq = new Map(); // pointId -> laufende Nummer, nur der letzte Tipp bestimmt die Anzeige
+const reactConfirmed = new Map(); // pointId -> letzter vom Server bestätigter Stand (für den Rücksprung)
+const reactSerial = serialByKey(); // Anfragen pro Vergabe nacheinander, damit der Server den Endstand erhält
 
 function bindReaction(btn) {
   let timer = null;
@@ -387,8 +389,7 @@ function bindReaction(btn) {
 function showReactionNames(btn) {
   const entry = findShownEntry(btn.dataset.point);
   const s = entry && summarize(entry.reactions, currentUser()).find((x) => x.emoji === btn.dataset.react);
-  flash = s && s.count ? `${s.emoji} ${s.names.join(', ')}` : `${btn.dataset.react} noch niemand`;
-  showFlash();
+  setStatus(s && s.count ? `${s.emoji} ${s.names.join(', ')}` : `${btn.dataset.react} noch niemand`, 'warn');
 }
 
 function findShownEntry(pointId) {
@@ -410,30 +411,38 @@ function setReactions(categoryId, pointId, reactions) {
 }
 
 // Sofort anzeigen, dann speichern; bei Fehler zurückspringen.
+// Anfragen pro Vergabe laufen nacheinander und senden jeweils den dann aktuellen Wunschstand,
+// so landet auch bei schnellem Mehrfachtippen genau das Angezeigte auf dem Server.
 async function react(pointId, emoji) {
   const entry = findShownEntry(pointId);
   if (!entry) return;
   const categoryId = shown.categoryId;
+  const me = currentUser();
   const before = entry.reactions || [];
-  const next = toggleReaction(before, currentUser(), emoji);
+  const next = toggleReaction(before, me, emoji);
+  if (!reactConfirmed.has(pointId)) reactConfirmed.set(pointId, before);
   const seq = (reactSeq.get(pointId) || 0) + 1;
   reactSeq.set(pointId, seq);
   setReactions(categoryId, pointId, next.reactions);
   drawCategory();
+  const latest = () => reactSeq.get(pointId) === seq;
   try {
-    const res = await call('react', { pointId, emoji: next.emoji });
-    if (reactSeq.get(pointId) !== seq) return; // eine neuere Reaktion ist unterwegs
+    const res = await reactSerial(pointId, () => {
+      const now = shown && shown.categoryId === categoryId ? findShownEntry(pointId) : null;
+      return call('react', { pointId, emoji: myEmoji(now ? now.reactions : next.reactions, me) });
+    });
+    reactConfirmed.set(pointId, res.reactions);
+    if (!latest()) return; // ein neuerer Tipp folgt und bringt den Endstand
+    reactConfirmed.delete(pointId);
     setReactions(categoryId, pointId, res.reactions);
   } catch (err) {
     if (err instanceof ApiError && err.code === 'unauthorized') return;
-    if (reactSeq.get(pointId) !== seq) return;
-    setReactions(categoryId, pointId, before);
-    flash = `Reaktion nicht gespeichert: ${errText(err)}`;
+    if (!latest()) return;
+    setReactions(categoryId, pointId, reactConfirmed.get(pointId) || before);
+    reactConfirmed.delete(pointId);
+    setStatus(`Reaktion nicht gespeichert: ${errText(err)}`, 'warn');
   }
-  if (shown && shown.categoryId === categoryId) {
-    drawCategory();
-    showFlash();
-  }
+  if (shown && shown.categoryId === categoryId) drawCategory();
 }
 
 // Bestätigen, Ablehnen, Zurückziehen: auf das Backend warten, dann neu laden.
