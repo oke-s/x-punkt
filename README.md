@@ -43,9 +43,13 @@ Alle Daten (Nutzer, Kategorien, Punkte, Beweisbilder) werden verlustfrei überno
    - `<Ordner>`: der entpackte Export; `<Worker-URL>`: die URL des Workers; `<Name>`: der Nutzername, der Admin werden soll (muss im Export vorkommen).
    - Das Skript fragt den **Import-Schlüssel** ab (die Eingabe bleibt unsichtbar), überträgt alles in Blöcken und vergleicht danach die Anzahl der Zeilen pro Tabelle mit dem Export.
    - Beweise, deren Bild im Export fehlt (Meldung „fehlen in Drive“), werden mit einer Warnung übersprungen; die Zählprüfung erwartet dann entsprechend weniger Beweise, der Rest wird normal importiert.
+   - **Größe:** Eine D1-Datenbank im kostenlosen Tarif fasst höchstens **500 MB** (die 5 GB gelten pro Konto, nicht pro Datenbank). Das Skript summiert vor dem Hochladen die Größe des Exports: Ab etwa 300 MB warnt es, ab etwa 450 MB bricht es ohne Upload ab. Die Größe siehst du vorab an der Ordnergröße des entpackten Exports (z. B. `du -sh <Ordner>`).
    - Stimmen die Zahlen, fragt es **„Abschließen? (j/n)“**. Mit `j` wird der Import beendet, der Worker nimmt Anfragen an und der Import-Weg ist gesperrt. Mit `n` kannst du später erneut importieren.
    - Ein abgebrochener Import lässt sich mit `--reset` neu starten: Das leert die Datenbank vorher (nur vor dem Abschließen möglich).
 5. **App umstellen:** Trage die Worker-URL in `app/config.js` bei `API_URL` ein und pushe auf `main`. Danach läuft die App auf dem neuen Backend.
+6. **Export löschen:** Nach erfolgreichem Import den lokalen Export-Ordner und den Drive-Ordner „X-Punkt Export“ (samt Papierkorb) löschen. `daten.json` enthält Passwort-Hashes, Tokens und eventuell Klartext-Passwörter.
+
+Hinweis: Stellst du die Datenbank per D1 Time Travel auf einen Zeitpunkt vor dem Ende des Imports zurück, wird auch `import_done` zurückgesetzt, und der Worker meldet wieder Wartung, bis der Import erneut abgeschlossen wird.
 
 **Abbruch:** Wenn der Umzug nach dem Start des Exports abgebrochen werden muss, bleibt die alte App schreibgeschützt, bis du im Apps-Script-Editor unter **Projekteinstellungen → Skripteigenschaften** die Eigenschaft `READ_ONLY` löschst. Soll der Umzug später neu beginnen, führe einfach `exportAll` erneut aus: War die App zwischenzeitlich beschreibbar, beginnt der Export von vorn (neuer Schnappschuss, der alte Inhalt des Ordners „X-Punkt Export“ landet im Drive-Papierkorb).
 
