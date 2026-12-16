@@ -30,7 +30,7 @@ function fakeDrive() {
       if (!folders.has(id)) throw new Error('no folder');
       return {
         // createFile(blob) oder createFile(name, inhalt, mime) wie in Apps Script
-        createFile: (a, content, mime) => makeFile(content === undefined ? a : { name: a, content, mime, getBytes: () => [] }, id),
+        createFile: (a, content, mime) => makeFile(content === undefined ? a : { name: a, content, mime, getBytes: () => [], getDataAsString: () => content }, id),
         getFilesByName: (name) => {
           const hits = [...files.values()].filter((f) => f.folderId === id && !f.trashed && f.blob.name === name);
           let i = 0;
@@ -39,7 +39,7 @@ function fakeDrive() {
       };
     },
     getFileById(id) {
-      if (!files.has(id)) throw new Error('no file');
+      if (!files.has(id)) throw new Error('No item with the given ID could be found');
       return files.get(id);
     },
   };
@@ -189,9 +189,9 @@ test('readOnly blocks writes and proof changes', () => {
   const call = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
   const token = call({ action: 'login', username: 'Anna', password: 'geheim' }).data.token;
   const cat = call({ action: 'createCategory', token, name: 'Bier' }).data;
-  assert.equal(vm.runInContext('appsScriptDeps().readOnly', ctx), false);
+  assert.equal(vm.runInContext('appsScriptDeps().isReadOnly()', ctx), false);
   ctx.PropertiesService.getScriptProperties().setProperty('READ_ONLY', '1');
-  assert.equal(vm.runInContext('appsScriptDeps().readOnly', ctx), true);
+  assert.equal(vm.runInContext('appsScriptDeps().isReadOnly()', ctx), true);
   const rows = JSON.stringify(ss.data);
   const maintenance = { ok: false, error: 'maintenance' };
   for (const body of [
@@ -282,4 +282,116 @@ test('exportAll with no proofs finishes in one pass', () => {
   ctx.exportAll();
   assert.deepEqual(logs, ['fertig']);
   assert.deepEqual(Object.keys(exported()), ['daten.json']);
+});
+
+test('readOnly set while a write waits for the lock is re-checked inside the lock', () => {
+  const ss = createFakeSpreadsheet(sheets());
+  const ctx = loadAppsScript(ss);
+  const call = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).text);
+  const token = call({ action: 'login', username: 'Anna', password: 'geheim' }).data.token;
+  const cat = call({ action: 'createCategory', token, name: 'Bier' }).data;
+  const p = call({ action: 'addPoints', token, categoryId: cat.id, to: 'Anna', amount: 1 });
+  // addPoints an sich selbst ist verboten; Punkt direkt anlegen.
+  ss.data.Punkte.push(['p1', cat.id, 'Ben', 'Anna', 1, '', 't', 'offen', '', '']);
+  const proofFolder = ctx.DriveApp.createFolder('X-Punkt Beweise').getId();
+  ctx.PropertiesService.getScriptProperties().setProperty('PROOF_FOLDER_ID', proofFolder);
+  ss.data.Beweise = [['id', 'point_id', 'file_id', 'uploaded_by', 'created_at']];
+  const before = JSON.stringify(ss.data);
+  const filesBefore = ctx.DriveApp.files.size;
+  // Das Flag kippt, während der Request auf den Lock wartet.
+  const realLock = ctx.LockService.getScriptLock;
+  ctx.LockService.getScriptLock = () => {
+    const l = realLock();
+    return { waitLock: (ms) => { ctx.PropertiesService.getScriptProperties().setProperty('READ_ONLY', '1'); l.waitLock(ms); }, releaseLock: () => l.releaseLock() };
+  };
+  for (const body of [
+    { action: 'createCategory', token, name: 'Wein' },
+    { action: 'decidePoint', token, id: 'p1', decision: 'reject' },
+    { action: 'addProof', token, pointId: 'p1', data: '/9j/AAAA' },
+  ]) {
+    ctx.PropertiesService.props.READ_ONLY = '0';
+    assert.deepEqual(call(body), { ok: false, error: 'maintenance' }, body.action);
+  }
+  assert.equal(JSON.stringify(ss.data), before);
+  // addProof hat die Datei schon gespeichert: sie muss im Papierkorb landen.
+  const added = [...ctx.DriveApp.files.values()].slice(filesBefore);
+  assert.equal(added.length, 1);
+  assert.equal(added[0].trashed, true);
+  // deleteProof im Lock
+  ss.data.Beweise.push(['b1', 'p1', 'file-x', 'Anna', 't']);
+  const before2 = JSON.stringify(ss.data);
+  ctx.PropertiesService.props.READ_ONLY = '0';
+  assert.deepEqual(call({ action: 'deleteProof', token, id: 'b1' }), { ok: false, error: 'maintenance' });
+  assert.equal(JSON.stringify(ss.data), before2);
+});
+
+test('exportAll sets READ_ONLY and reads the data under the script lock', () => {
+  const log = [];
+  const rows = sheets();
+  rows.Beweise = [['id', 'point_id', 'file_id', 'uploaded_by', 'created_at']];
+  const ctx = loadAppsScript(createFakeSpreadsheet(rows), log);
+  const props = ctx.PropertiesService.getScriptProperties();
+  const realSet = props.setProperty;
+  props.setProperty = (k, v) => { log.push('set:' + k); return realSet(k, v); };
+  const real = ctx.SpreadsheetApp.getActiveSpreadsheet();
+  const orig = real.getSheetByName;
+  real.getSheetByName = (n) => { log.push('read:' + n); return orig(n); };
+  ctx.Logger.log = () => {};
+  ctx.exportAll();
+  const iLock = log.indexOf('lock');
+  const iRel = log.indexOf('release');
+  assert.ok(iLock >= 0 && iRel > iLock);
+  assert.ok(log.indexOf('set:READ_ONLY') > iLock && log.indexOf('set:READ_ONLY') < iRel);
+  const reads = log.map((e, i) => [e, i]).filter(([e]) => e.startsWith('read:'));
+  assert.ok(reads.length >= 4);
+  assert.ok(reads.slice(0, 4).every(([, i]) => i > iLock && i < iRel));
+});
+
+test('exportAll exports the proofs of the first-pass snapshot, not the live sheet', () => {
+  const { ctx, exported, props } = exportSetup(85);
+  const clock = () => { clock.t += 100000; return clock.t; };
+  clock.t = -100000;
+  ctx.Logger.log = () => {};
+  ctx.exportAll(clock);
+  assert.equal(props.EXPORT_NEXT, '80');
+  // Zwischen den Durchgängen ändert sich das Sheet (z. B. durch einen Fehler im Sperr-Modus).
+  const data = ctx.SpreadsheetApp.getActiveSpreadsheet().data.Beweise;
+  data.splice(81, 1); // b81 entfernt: alle Positionen verschieben sich
+  data.push(['bNEU', 'p1', 'file-1', 'Ben', 'tx']);
+  ctx.exportAll();
+  const files = exported();
+  const ids = [1, 2, 3].flatMap((n) => files[`bilder-${n}.json`].map((b) => b.id));
+  assert.deepEqual(ids, files['daten.json'].proofs.map((b) => b.id));
+  assert.equal(ids.length, 85);
+  assert.ok(!ids.includes('bNEU'));
+  // b81 steht nicht mehr im Sheet: kein Bild mehr auffindbar, aber nicht übersprungen; b82 behält sein Bild.
+  assert.deepEqual(files['bilder-3.json'].map((b) => b.id), ['b81', 'b82', 'b83', 'b84', 'b85']);
+  assert.equal(files['bilder-3.json'][0].data, '');
+  assert.equal(files['bilder-3.json'][1].data, Buffer.from([82]).toString('base64'));
+});
+
+test('exportAll: only a missing Drive file counts as missing image; other errors abort the pass', () => {
+  const { ctx, exported, props } = exportSetup(5);
+  const logs = [];
+  ctx.Logger.log = (m) => logs.push(m);
+  const sheet = ctx.SpreadsheetApp.getActiveSpreadsheet().data.Beweise;
+  ctx.DriveApp.files.get(sheet[2][2]).trashedForever = true;
+  const realGet = ctx.DriveApp.getFileById;
+  const missingId = sheet[2][2];
+  // anderer Fehler: Durchgang bricht ab, Fortschritt bleibt
+  ctx.DriveApp.getFileById = (id) => { if (id === missingId) throw new Error('Service invoked too many times: drive'); return realGet(id); };
+  assert.throws(() => ctx.exportAll(), /too many times/);
+  assert.equal(props.EXPORT_NEXT, '0');
+  assert.deepEqual(Object.keys(exported()), ['daten.json']);
+  // jetzt ist die Datei wirklich weg: wird als fehlend gezählt
+  ctx.DriveApp.getFileById = (id) => { if (id === missingId) throw new Error('No item with the given ID could be found'); return realGet(id); };
+  logs.length = 0;
+  ctx.exportAll();
+  const imgs = exported()['bilder-1.json'];
+  assert.equal(imgs.length, 5);
+  assert.equal(imgs[1].data, '');
+  assert.ok(imgs[0].data);
+  assert.equal(logs[logs.length - 1], 'fertig (1 Bild(er) fehlen in Drive)');
+  ctx.exportAll();
+  assert.equal(logs[logs.length - 1], 'fertig (1 Bild(er) fehlen in Drive)');
 });

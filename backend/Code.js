@@ -24,7 +24,8 @@ function doGet() {
 function appsScriptDeps() {
   return {
     // Umzug: Script Property READ_ONLY = '1' sperrt alle Schreibzugriffe (siehe exportAll).
-    readOnly: PropertiesService.getScriptProperties().getProperty('READ_ONLY') === '1',
+    // Als Funktion, damit auch innerhalb des Locks der aktuelle Wert gilt.
+    isReadOnly: () => PropertiesService.getScriptProperties().getProperty('READ_ONLY') === '1',
     sha256Hex(s) {
       const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8);
       return bytes.map((b) => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
@@ -96,6 +97,7 @@ function setupSheets() {
 // Setzt zuerst READ_ONLY, damit sich die Daten während des Exports nicht mehr ändern.
 const EXPORT_FOLDER_KEY = 'EXPORT_FOLDER_ID';
 const EXPORT_NEXT_KEY = 'EXPORT_NEXT';
+const EXPORT_MISSING_KEY = 'EXPORT_MISSING';
 const EXPORT_BATCH = 40;
 const EXPORT_PASS_MS = 4.5 * 60 * 1000;
 
@@ -103,10 +105,6 @@ function exportAll(clock) {
   const now = clock || (() => Date.now());
   const deadline = now() + EXPORT_PASS_MS;
   const props = PropertiesService.getScriptProperties();
-  props.setProperty('READ_ONLY', '1');
-
-  const store = createSheetStore(SpreadsheetApp.getActiveSpreadsheet());
-  const proofs = store.getProofs();
 
   let folderId = props.getProperty(EXPORT_FOLDER_KEY);
   if (!folderId) {
@@ -122,37 +120,65 @@ function exportAll(clock) {
     folder.createFile(name, JSON.stringify(content), 'application/json');
   };
 
-  let next = props.getProperty(EXPORT_NEXT_KEY);
-  if (next === null) {
-    writeFile('daten.json', {
-      users: store.getUsers(),
-      categories: store.getCategories(),
-      points: store.getPoints(),
-      proofs: proofs.map((b) => ({ id: b.id, point_id: b.point_id, uploaded_by: b.uploaded_by, created_at: b.created_at })),
-    });
+  const store = createSheetStore(SpreadsheetApp.getActiveSpreadsheet());
+  // READ_ONLY setzen und Daten lesen unter dem Script-Lock: Eine Schreibanfrage, die schon läuft,
+  // ist danach fertig, jede spätere sieht READ_ONLY (auch innerhalb ihres Locks).
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  let snapshot = null;
+  try {
+    props.setProperty('READ_ONLY', '1');
+    if (props.getProperty(EXPORT_NEXT_KEY) === null) {
+      snapshot = {
+        users: store.getUsers(),
+        categories: store.getCategories(),
+        points: store.getPoints(),
+        proofs: store.getProofs().map((b) => ({ id: b.id, point_id: b.point_id, uploaded_by: b.uploaded_by, created_at: b.created_at })),
+      };
+    }
+  } finally {
+    lock.releaseLock();
+  }
+  if (snapshot) {
+    writeFile('daten.json', snapshot);
     props.setProperty(EXPORT_NEXT_KEY, '0');
-    next = '0';
+    props.setProperty(EXPORT_MISSING_KEY, '0');
   }
 
+  // Die Beweisliste kommt aus dem Schnappschuss (daten.json), nicht aus dem aktuellen Sheet.
+  const proofIds = (snapshot || JSON.parse(folder.getFilesByName('daten.json').next().getBlob().getDataAsString())).proofs.map((b) => b.id);
+  const fileIds = {};
+  store.getProofs().forEach((b) => { fileIds[b.id] = b.file_id; });
+
   const deps = appsScriptDeps();
-  let index = Number(next);
-  while (index < proofs.length) {
+  const isNotFound = (e) => /not found|no item with the given id|could not be found/i.test(String(e && e.message));
+  let index = Number(props.getProperty(EXPORT_NEXT_KEY));
+  let missing = Number(props.getProperty(EXPORT_MISSING_KEY)) || 0;
+  while (index < proofIds.length) {
     if (now() >= deadline) {
       Logger.log('bitte nochmal ausführen');
       return;
     }
-    const batch = proofs.slice(index, index + EXPORT_BATCH).map((b) => {
+    let batchMissing = 0;
+    const batch = proofIds.slice(index, index + EXPORT_BATCH).map((id) => {
       let data = '';
       try {
-        data = deps.readFile(b.file_id);
+        if (!fileIds[id]) throw new Error('not found');
+        data = deps.readFile(fileIds[id]);
       } catch (e) {
-        Logger.log('Bild fehlt in Drive: Beweis ' + b.id);
+        // Nur "Datei fehlt" zählt als fehlendes Bild; jeder andere Fehler bricht den Durchgang ab
+        // (Fortschritt bleibt, der Stapel wird beim nächsten Lauf wiederholt).
+        if (!isNotFound(e)) throw e;
+        Logger.log('Bild fehlt in Drive: Beweis ' + id);
+        batchMissing++;
       }
-      return { id: b.id, data };
+      return { id, data };
     });
     writeFile('bilder-' + (Math.floor(index / EXPORT_BATCH) + 1) + '.json', batch);
     index += batch.length;
+    missing += batchMissing;
     props.setProperty(EXPORT_NEXT_KEY, String(index));
+    props.setProperty(EXPORT_MISSING_KEY, String(missing));
   }
-  Logger.log('fertig');
+  Logger.log(missing ? 'fertig (' + missing + ' Bild(er) fehlen in Drive)' : 'fertig');
 }

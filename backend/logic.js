@@ -16,6 +16,12 @@ function requireUser(store, token) {
   return store.getUsers().find((u) => String(u.token || '') === t) || null;
 }
 
+// Frisch gelesen (deps.isReadOnly), damit auch ein Flag, das erst beim Warten auf den Lock
+// gesetzt wurde, greift. deps.readOnly (fester Wert) gilt als Ersatz, z. B. in Tests.
+function isReadOnly(deps) {
+  return deps.isReadOnly ? !!deps.isReadOnly() : !!deps.readOnly;
+}
+
 function actionLogin(body, store, deps) {
   const user = findUser(store, body.username);
   const password = String(body.password == null ? '' : body.password);
@@ -28,7 +34,7 @@ function actionLogin(body, store, deps) {
   }
 
   // Nur-lesen-Modus (Umzug): Login geht nur, wenn nichts geschrieben werden muss.
-  if (deps.readOnly && (!user.hash || !user.token)) return fail('maintenance');
+  if (isReadOnly(deps) && (!user.hash || !user.token)) return fail('maintenance');
 
   const fields = {};
   if (!user.hash) {
@@ -241,13 +247,14 @@ function actionAddProof(body, store, deps, me) {
   const proof = { id: deps.uuid(), point_id: point.id, file_id: '', uploaded_by: me.username, created_at: deps.now() };
   proof.file_id = deps.saveFile(point.id + '_' + proof.id + '.jpg', data);
   const added = deps.withLock(() => {
+    if (isReadOnly(deps)) return 'maintenance';
     if (proofsOf(store, point.id).length >= MAX_PROOFS) return false;
     store.addProof(proof);
     return true;
   });
-  if (!added) {
+  if (added !== true) {
     deps.trashFile(proof.file_id);
-    return fail('too_many_proofs');
+    return fail(added === 'maintenance' ? 'maintenance' : 'too_many_proofs');
   }
   return ok(publicProof(proof));
 }
@@ -260,6 +267,7 @@ function actionGetProof(body, store, deps, me) {
 
 function actionDeleteProof(body, store, deps, me) {
   const result = deps.withLock(() => {
+    if (isReadOnly(deps)) return fail('maintenance');
     const proof = findProof(store, body.id);
     if (!proof) return fail('not_found');
     if (normName(proof.uploaded_by) !== normName(me.username)) return fail('not_allowed');
@@ -338,9 +346,10 @@ function handleRequest(body, store, deps) {
     const entry = Object.prototype.hasOwnProperty.call(ACTIONS, body.action) ? ACTIONS[body.action] : null;
     if (!entry) return fail('unknown_action');
     const [handler, needsAuth, writes] = entry;
-    if (deps.readOnly && body.action !== 'login' && (writes || WRITES_PROOFS.includes(body.action))) return fail('maintenance');
+    if (isReadOnly(deps) && body.action !== 'login' && (writes || WRITES_PROOFS.includes(body.action))) return fail('maintenance');
     const run = () => {
       let me = null;
+      if (writes && body.action !== 'login' && isReadOnly(deps)) return fail('maintenance');
       if (needsAuth) {
         me = requireUser(store, body.token);
         if (!me) return fail('unauthorized');
