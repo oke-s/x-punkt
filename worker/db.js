@@ -31,6 +31,12 @@ export async function updateUser(db, username, fields) {
   return r.meta.changes > 0;
 }
 
+// Bedingt: setzt das Token nur, solange noch keines existiert. false = jemand war schneller.
+export async function setTokenIfEmpty(db, username, token) {
+  const r = await db.prepare("UPDATE users SET token = ? WHERE username = ? AND token = ''").bind(token, username).run();
+  return r.meta.changes > 0;
+}
+
 export async function insertUser(db, u) {
   const r = await db
     .prepare(

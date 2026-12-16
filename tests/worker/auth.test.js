@@ -85,3 +85,15 @@ test('exceptions become server_error', async () => {
   db.prepare = () => { throw new Error('boom'); };
   assert.deepEqual(await call('login', { username: 'Anna', password: 'geheim' }), { ok: false, error: 'server_error' });
 });
+
+test('parallel first logins return the same stored token', async () => {
+  const { call, db } = await setup();
+  const [a, b] = await Promise.all([
+    call('login', { username: 'Anna', password: 'geheim' }),
+    call('login', { username: 'Anna', password: 'geheim' }),
+  ]);
+  assert.equal(a.ok && b.ok, true);
+  assert.equal(a.data.token, b.data.token);
+  const row = await db.prepare('SELECT token FROM users WHERE username = ?').bind('Anna').first();
+  assert.equal(row.token, a.data.token);
+});

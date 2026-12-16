@@ -16,7 +16,9 @@ async function login(body, { DB: db }, deps) {
   let token = user.token;
   if (!token) {
     token = deps.uuid() + deps.uuid();
-    await q.updateUser(db, user.username, { token });
+    if (!(await q.setTokenIfEmpty(db, user.username, token))) {
+      token = (await q.userByName(db, user.username)).token;
+    }
   }
   return ok({ token, username: user.username, admin: !!user.is_admin });
 }
