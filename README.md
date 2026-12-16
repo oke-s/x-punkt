@@ -5,34 +5,23 @@ Ranglisten für dich und deine Freunde. Jeder kann Kategorien anlegen (z. B. „
 - **Frontend:** statische Web-App (PWA) in `app/`, kostenlos auf GitHub Pages
 - **Backend:** ein Cloudflare Worker mit einer D1-Datenbank (`worker/`), der Login und Schreibzugriffe prüft. Er läuft im kostenlosen Cloudflare-Tarif.
 
-## Einrichtung Cloudflare (einmalig)
+## Cloudflare
 
-1. Lege einen kostenlosen Account bei [Cloudflare](https://dash.cloudflare.com) an.
-2. Lege eine D1-Datenbank namens `x-punkt` an (Dashboard: **Storage & Databases → D1 → Create**). Kopiere ihre **Datenbank-ID** und trage sie in `wrangler.toml` bei `database_id` ein (statt `HIER-EINTRAGEN`).
-3. Erstelle einen **API-Token** (Dashboard: **My Profile → API Tokens**) mit den Rechten **Workers Scripts: Edit** und **D1: Edit**. Notiere außerdem die **Account-ID**.
-4. Lege im GitHub-Repo unter **Settings → Secrets and variables → Actions** zwei Secrets an:
-   - `CLOUDFLARE_API_TOKEN` ← der API-Token
-   - `CLOUDFLARE_ACCOUNT_ID` ← die Account-ID
-5. Pushe auf `main`. Der Workflow „Worker deployen“ (`.github/workflows/worker.yml`) führt die Tests aus, wendet die D1-Migrationen an und deployt den Worker. Solange in `wrangler.toml` noch `HIER-EINTRAGEN` steht, wird das Deployen übersprungen. Danach steht der Worker unter einer URL wie `https://x-punkt.<dein-subdomain>.workers.dev`.
-6. Melde dich einmalig bei Cloudflare an (im Repo-Ordner): `npx wrangler login`. Setze dann den **Import-Schlüssel** als Worker-Secret (denke dir ein langes Zufallspasswort aus, er wird nur für den Umzug gebraucht):
+Der Worker heißt `x-punkt` und läuft unter **https://x-punkt.x-punkt.workers.dev**; die App spricht ihn über `app/config.js` an. Die D1-Datenbank heißt ebenfalls `x-punkt` (ID in `wrangler.toml`).
 
-   ```bash
-   npx wrangler secret put IMPORT_KEY
-   ```
-
-   Wrangler fragt den Wert ab. Er steht nirgends im Repo.
-
-Solange der Import nicht abgeschlossen ist, antwortet der Worker auf jede Aktion außer dem Import mit der Wartungsmeldung „Gerade wird umgezogen – bitte in ein paar Minuten nochmal.“
+- **Deployen:** Jeder Push auf `main`, der `worker/`, `wrangler.toml` oder den Workflow ändert, startet „Worker deployen“ (`.github/workflows/worker.yml`): Tests, D1-Migrationen, Deploy. Von Hand geht es mit `npx wrangler deploy` (vorher einmalig `npx wrangler login`).
+- **Secrets im GitHub-Repo** (Settings → Secrets and variables → Actions):
+  - `CLOUDFLARE_API_TOKEN`: API-Token mit **Workers Scripts: Edit**, **D1: Edit** und **Account Settings: Read**
+  - `CLOUDFLARE_ACCOUNT_ID`: die Account-ID
+- **Schema ändern:** neue Datei `worker/migrations/000N_….sql` anlegen und pushen; der Workflow wendet sie an.
 
 ## Umzug vom alten Backend
 
-Der Umzug vom alten Backend (Google Apps Script + Sheet) ist am 16.12.2026 abgeschlossen; der alte Code ist entfernt (in der Git-Historie noch vorhanden). Der Import-Weg des Workers ist seitdem gesperrt. `scripts/import.js` bleibt nur für den Notfall: Wird die Datenbank per D1 Time Travel auf einen Zeitpunkt vor dem Import-Ende zurückgesetzt, meldet der Worker wieder Wartung, bis erneut importiert und abgeschlossen wird (`npm run import -- <Ordner> --url <Worker-URL> --admin <Name> [--reset]`).
+Der Umzug vom alten Backend (Google Apps Script + Sheet) ist am 16.12.2026 abgeschlossen; der alte Code ist entfernt (in der Git-Historie noch vorhanden). Der Import-Weg des Workers ist seitdem gesperrt. `scripts/import.js` bleibt nur für den Notfall: Wird die Datenbank per D1 Time Travel auf einen Zeitpunkt vor dem Import-Ende zurückgesetzt, meldet der Worker Wartung („Gerade wird umgezogen …“), bis erneut importiert und abgeschlossen wird (`npm run import -- <Ordner> --url https://x-punkt.x-punkt.workers.dev --admin <Name> [--reset]`, braucht das Worker-Secret `IMPORT_KEY`).
 
 ## App veröffentlichen
 
-1. Lege ein GitHub-Repository an und pushe dieses Projekt auf `main`. (Pages ist im kostenlosen Plan nur für öffentliche Repos verfügbar. Das ist unkritisch, denn das Repo enthält keine Passwörter oder Schlüssel. Die Worker-URL allein nützt niemandem ohne Login.)
-2. Wähle im Repo unter **Settings → Pages → Source** die Option **GitHub Actions**.
-3. Nach dem nächsten Push steht die App unter `https://<dein-name>.github.io/<repo>/`.
+Die App läuft unter **https://oke-s.github.io/x-punkt/**. Jeder Push auf `main` veröffentlicht `app/` über GitHub Pages (Workflow `pages.yml`). Nach Änderungen an App-Dateien die Cache-Version in `app/sw.js` (`x-punkt-vN`) erhöhen, damit installierte Apps die neue Version laden.
 
 ## Aufs Handy
 
