@@ -17,7 +17,7 @@ export async function userByName(db, name) {
 }
 
 export async function listUsers(db) {
-  const { results } = await db.prepare(`SELECT ${USER_COLS} FROM users ORDER BY name_key`).all();
+  const { results } = await db.prepare(`SELECT ${USER_COLS} FROM users ORDER BY rowid`).all();
   return results;
 }
 

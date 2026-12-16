@@ -97,3 +97,12 @@ test('parallel first logins return the same stored token', async () => {
   const row = await db.prepare('SELECT token FROM users WHERE username = ?').bind('Anna').first();
   assert.equal(row.token, a.data.token);
 });
+
+test('listUsers keeps insert order (umlauts do not sort after z)', async () => {
+  const { call, loginAs, db } = await setup();
+  const token = await loginAs('Anna', 'geheim');
+  const dbm = await import('../../worker/db.js');
+  await dbm.insertUser(db, { username: 'Ärger', salt: '', hash: '', token: '', is_admin: 0 });
+  await dbm.insertUser(db, { username: 'Zoe', salt: '', hash: '', token: '', is_admin: 0 });
+  assert.deepEqual((await call('listUsers', {}, token)).data, ['Anna', 'Ben', 'Ärger', 'Zoe']);
+});
