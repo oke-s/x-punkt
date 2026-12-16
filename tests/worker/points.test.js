@@ -10,7 +10,7 @@ async function setup() {
     now: () => new Date(Date.UTC(2026, 11, 15, 12, 0, clock++)).toISOString(),
   });
   const { as } = ctx;
-  const bier = (await as('Anna')('createCategory', { name: 'Bier' })).data.id;
+  const bier = (await as('Anna')('createCategory', { name: 'Bier', members: ['Ben', 'Carla'] })).data.id;
   // Vergabe + Bestätigung durch eine unbeteiligte Person
   const give = async (from, to, amount, params = {}) => {
     const res = await as(from)('addPoints', { categoryId: bier, to, amount, ...params });
@@ -82,7 +82,7 @@ test('history with equal timestamps is reverse insertion order', async () => {
 
 test('points are per category', async () => {
   const { as, bier } = await setup();
-  const kaffee = (await as('Anna')('createCategory', { name: 'Kaffee' })).data.id;
+  const kaffee = (await as('Anna')('createCategory', { name: 'Kaffee', members: ['Ben', 'Carla'] })).data.id;
   await as('Anna')('addPoints', { categoryId: bier, to: 'Ben', amount: 5 });
   const res = (await as('Anna')('getCategory', { id: kaffee })).data;
   assert.equal(res.history.length, 0);

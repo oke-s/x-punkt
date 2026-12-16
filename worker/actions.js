@@ -8,6 +8,7 @@ import {
 
 const ok = (data) => ({ ok: true, data });
 const fail = (error) => ({ ok: false, error });
+const hasMember = (members, name) => members.some((m) => nameKey(m) === nameKey(name));
 
 async function login(body, { DB: db }, deps) {
   const user = await q.userByName(db, body.username);
@@ -33,7 +34,11 @@ async function listUsers(body, { DB: db }) {
 }
 
 async function listCategories(body, { DB: db }, deps, me) {
-  const [categories, open] = await Promise.all([q.listCategories(db), q.openCountsFor(db, me.username)]);
+  const [categories, open, mine] = await Promise.all([
+    q.listCategories(db),
+    q.openCountsFor(db, me.username),
+    q.memberCategoryIds(db, me.username),
+  ]);
   return ok(
     categories
       .map((c) => ({
@@ -42,7 +47,7 @@ async function listCategories(body, { DB: db }, deps, me) {
         label: labelOf(c.name),
         created_by: c.created_by,
         emoji: c.emoji || '',
-        openForMe: open[c.id] || 0,
+        openForMe: mine.has(c.id) ? open[c.id] || 0 : 0,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }))
   );
@@ -53,9 +58,12 @@ async function createCategory(body, { DB: db }, deps, me) {
   if (!name || name.length > MAX_CATEGORY_NAME) return fail('invalid_input');
   const emoji = cleanEmoji(body.emoji);
   if (emoji === null) return fail('invalid_emoji');
+  const invited = body.members === undefined ? [] : await q.resolveUsers(db, body.members);
+  if (!invited) return fail('invalid_input');
   const category = { id: deps.uuid(), name, created_by: me.username, created_at: deps.now(), emoji };
   if (!(await q.insertCategory(db, category))) return fail('duplicate');
-  return ok({ ...category, label: labelOf(name) });
+  await q.addMembers(db, category.id, [me.username, ...invited], me.username, category.created_at);
+  return ok({ ...category, label: labelOf(name), members: await q.membersOf(db, category.id) });
 }
 
 async function addPoints(body, { DB: db }, deps, me) {
@@ -64,10 +72,15 @@ async function addPoints(body, { DB: db }, deps, me) {
   const to = await q.userByName(db, body.to);
   if (!to) return fail('invalid_input');
   if (nameKey(to.username) === nameKey(me.username)) return fail('self_points');
+  const members = await q.membersOf(db, category.id);
+  if (!hasMember(members, me.username) || !hasMember(members, to.username)) return fail('not_member');
+  // Ohne unbeteiligtes Mitglied kann niemand bestätigen: dann zählt der Punkt sofort.
+  const needsApproval = members.some((m) => nameKey(m) !== nameKey(me.username) && nameKey(m) !== nameKey(to.username));
   const amount = parseAmount(body.amount);
   if (amount === null) return fail('invalid_input');
   const reason = String(body.reason == null ? '' : body.reason).trim();
   if (reason.length > MAX_REASON) return fail('invalid_input');
+  const now = deps.now();
   const point = {
     id: deps.uuid(),
     category_id: category.id,
@@ -75,10 +88,10 @@ async function addPoints(body, { DB: db }, deps, me) {
     to_user: to.username,
     amount,
     reason,
-    created_at: deps.now(),
-    status: OPEN,
+    created_at: now,
+    status: needsApproval ? OPEN : APPROVED,
     decided_by: '',
-    decided_at: '',
+    decided_at: needsApproval ? '' : now,
   };
   await q.insertPoint(db, point);
   return ok(point);
@@ -97,6 +110,7 @@ async function decidePoint(body, { DB: db }, deps, me) {
   const point = await q.pointById(db, body.id);
   if (!point) return fail('not_found');
   if (point.status !== OPEN) return fail('already_decided');
+  if (!hasMember(await q.membersOf(db, point.category_id), me.username)) return fail('not_member');
   if (isInvolved(point, me.username)) return fail('not_allowed');
   return decide(db, deps, me, point, status);
 }
@@ -112,9 +126,9 @@ async function withdrawPoint(body, { DB: db }, deps, me) {
 async function getCategory(body, { DB: db }, deps, me) {
   const category = await q.categoryById(db, body.id);
   if (!category) return fail('not_found');
-  const [all, users, proofs, reactions] = await Promise.all([
+  const [all, members, proofs, reactions] = await Promise.all([
     q.pointsOfCategory(db, category.id),
-    q.listUsers(db),
+    q.membersOf(db, category.id),
     q.proofsOfCategory(db, category.id),
     q.reactionsOfCategory(db, category.id),
   ]);
@@ -127,17 +141,21 @@ async function getCategory(body, { DB: db }, deps, me) {
     (reactionsBy[r.point_id] = reactionsBy[r.point_id] || []).push({ emoji: r.emoji, username: r.username });
   });
   const counted = all.filter(isCounted);
+  const isMember = hasMember(members, me.username);
   const base = (p) => ({ from: p.from_user, to: p.to_user, amount: Number(p.amount), reason: p.reason || '', created_at: p.created_at });
   return ok({
     category: { id: category.id, name: category.name, label: labelOf(category.name), emoji: category.emoji || '' },
-    ranking: computeRanking(users.map((u) => u.username), counted),
+    members,
+    isMember,
+    needsApproval: members.length >= 3,
+    ranking: computeRanking(members, counted),
     history: newestFirst(counted).map((p) => ({
       id: p.id, ...base(p), approved_by: p.decided_by || '', proofs: byPoint[p.id] || [], reactions: reactionsBy[p.id] || [],
     })),
     open: newestFirst(all.filter((p) => p.status === OPEN)).map((p) => ({
       id: p.id,
       ...base(p),
-      canDecide: !isInvolved(p, me.username),
+      canDecide: isMember && !isInvolved(p, me.username),
       canWithdraw: nameKey(p.from_user) === nameKey(me.username),
       proofs: byPoint[p.id] || [],
       reactions: reactionsBy[p.id] || [],
@@ -174,6 +192,17 @@ async function deleteProof(body, { DB: db }, deps, me) {
 }
 
 // Eigene Reaktion setzen, ersetzen ('😂' usw.) oder entfernen (''); nur an offenen oder gezählten Vergaben.
+// Mitglieder holen weitere Personen dazu; wer schon drin ist, bleibt es.
+async function addMembers(body, { DB: db }, deps, me) {
+  const category = await q.categoryById(db, body.categoryId);
+  if (!category) return fail('not_found');
+  if (!hasMember(await q.membersOf(db, category.id), me.username)) return fail('not_member');
+  const names = Array.isArray(body.usernames) && body.usernames.length ? await q.resolveUsers(db, body.usernames) : null;
+  if (!names) return fail('invalid_input');
+  await q.addMembers(db, category.id, names, me.username, deps.now());
+  return ok({ members: await q.membersOf(db, category.id) });
+}
+
 async function react(body, { DB: db }, deps, me) {
   const emoji = body.emoji;
   const pointId = typeof body.pointId === 'string' ? body.pointId : '';
@@ -201,6 +230,7 @@ const ACTIONS = {
   getProof: [getProof, true],
   deleteProof: [deleteProof, true],
   react: [react, true],
+  addMembers: [addMembers, true],
   ...ADMIN_TABLE,
 };
 

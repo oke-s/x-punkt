@@ -32,7 +32,7 @@ test('adminOverview', async () => {
     { username: 'Ben', admin: false, loggedIn: true },
     { username: 'Carla', admin: false, loggedIn: true },
   ]);
-  assert.deepEqual(res.data.categories, [{ id: 'c1', name: 'Bier', label: 'Bier-Punkt', emoji: '', points: 2 }]);
+  assert.deepEqual(res.data.categories, [{ id: 'c1', name: 'Bier', label: 'Bier-Punkt', emoji: '', points: 2, members: ['Anna', 'Ben', 'Carla'] }]);
 });
 
 test('createUser', async () => {

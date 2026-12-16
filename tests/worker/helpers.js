@@ -14,7 +14,9 @@ const sha256Hex = async (s) => crypto.createHash('sha256').update(s, 'utf8').dig
 
 // users: [{ username, password, is_admin?, token? }] (Passwort wird gehasht gespeichert)
 // categories / points: Zeilen wie in der Datenbank.
-async function setupWorker({ users = [], categories = [], points = [], now } = {}) {
+// members: { [categoryId]: [usernames] } legt die Mitglieder fest; ohne Angabe ist jeder
+// Nutzer Mitglied jeder Kategorie (wie nach der Migration 0003).
+async function setupWorker({ users = [], categories = [], points = [], members = {}, now } = {}) {
   const { handle } = await import('../../worker/actions.js');
   const dbm = await import('../../worker/db.js');
   const db = await freshDb();
@@ -35,6 +37,10 @@ async function setupWorker({ users = [], categories = [], points = [], now } = {
     });
   }
   for (const c of categories) await dbm.insertCategory(db, c);
+  for (const c of categories) {
+    const names = Object.prototype.hasOwnProperty.call(members, c.id) ? members[c.id] : users.map((u) => u.username);
+    await dbm.addMembers(db, c.id, names, '', '');
+  }
   for (const p of points) await dbm.insertPoint(db, p);
   const call = (action, params = {}, token) => handle({ action, token, ...params }, { DB: db }, deps);
   const loginAs = async (username, password) => {

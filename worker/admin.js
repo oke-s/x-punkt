@@ -25,10 +25,12 @@ async function hashPassword(deps, password) {
 
 async function overview(body, { DB: db }) {
   const [users, categories, counts] = await Promise.all([q.listUsers(db), q.listCategories(db), q.pointCountsByCategory(db)]);
+  const members = await Promise.all(categories.map((c) => q.membersOf(db, c.id)));
+  const membersBy = Object.fromEntries(categories.map((c, i) => [c.id, members[i]]));
   return ok({
     users: users.map((u) => ({ username: u.username, admin: !!u.is_admin, loggedIn: !!u.token })),
     categories: categories
-      .map((c) => ({ id: c.id, name: c.name, label: labelOf(c.name), emoji: c.emoji || '', points: counts[c.id] || 0 }))
+      .map((c) => ({ id: c.id, name: c.name, label: labelOf(c.name), emoji: c.emoji || '', points: counts[c.id] || 0, members: membersBy[c.id] }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' })),
   });
 }
@@ -136,6 +138,24 @@ async function deleteCategory(body, { DB: db }) {
   return ok({ id });
 }
 
+async function addMembersAdmin(body, { DB: db }, deps, me) {
+  const category = await q.categoryById(db, body.categoryId);
+  if (!category) return fail('not_found');
+  const names = Array.isArray(body.usernames) && body.usernames.length ? await q.resolveUsers(db, body.usernames) : null;
+  if (!names) return fail('invalid_input');
+  await q.addMembers(db, category.id, names, me.username, deps.now());
+  return ok({ members: await q.membersOf(db, category.id) });
+}
+
+// Vergaben der Person bleiben im Verlauf; sie fällt nur aus der Rangliste.
+async function removeMember(body, { DB: db }) {
+  const category = await q.categoryById(db, body.categoryId);
+  if (!category) return fail('not_found');
+  const user = typeof body.username === 'string' ? await q.userByName(db, body.username) : null;
+  if (!user || !(await q.removeMember(db, category.id, user.username))) return fail('not_found');
+  return ok({ members: await q.membersOf(db, category.id) });
+}
+
 export const ADMIN_ACTIONS = {
   adminOverview: overview,
   adminCreateUser: createUser,
@@ -148,6 +168,8 @@ export const ADMIN_ACTIONS = {
   adminRenameCategory: renameCategory,
   adminSetEmoji: setEmoji,
   adminDeleteCategory: deleteCategory,
+  adminAddMembers: addMembersAdmin,
+  adminRemoveMember: removeMember,
 };
 
 // name -> [guarded handler, needsAuth] für die Tabelle in actions.js

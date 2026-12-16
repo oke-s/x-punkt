@@ -253,7 +253,49 @@ export async function deleteCategoryCascade(db, id) {
     db.prepare('DELETE FROM proofs WHERE point_id IN (SELECT id FROM points WHERE category_id = ?)').bind(id),
     db.prepare('DELETE FROM reactions WHERE point_id IN (SELECT id FROM points WHERE category_id = ?)').bind(id),
     db.prepare('DELETE FROM points WHERE category_id = ?').bind(id),
+    db.prepare('DELETE FROM members WHERE category_id = ?').bind(id),
     db.prepare('DELETE FROM categories WHERE id = ?').bind(id),
   ]);
-  return res[3].meta.changes > 0;
+  return res[4].meta.changes > 0;
+}
+
+// ---------- Mitglieder ----------
+
+// Mitglieder einer Kategorie, alphabetisch.
+export async function membersOf(db, categoryId) {
+  const { results } = await db
+    .prepare('SELECT username FROM members WHERE category_id = ?')
+    .bind(String(categoryId == null ? '' : categoryId))
+    .all();
+  return results.map((r) => r.username).sort((a, b) => a.localeCompare(b, 'de', { sensitivity: 'base' }));
+}
+
+// Idempotent: wer schon Mitglied ist, bleibt es (ein Eintrag pro Person).
+export async function addMembers(db, categoryId, usernames, addedBy, at) {
+  if (!usernames.length) return;
+  await db.batch(
+    usernames.map((u) =>
+      db
+        .prepare('INSERT INTO members (category_id, username, added_by, added_at) VALUES (?, ?, ?, ?) ON CONFLICT(category_id, username) DO NOTHING')
+        .bind(categoryId, u, addedBy || '', at || '')
+    )
+  );
+}
+
+export async function removeMember(db, categoryId, username) {
+  const r = await db.prepare('DELETE FROM members WHERE category_id = ? AND username = ?').bind(categoryId, username).run();
+  return r.meta.changes > 0;
+}
+
+export async function memberCategoryIds(db, username) {
+  const { results } = await db.prepare('SELECT category_id FROM members WHERE username = ?').bind(username).all();
+  return new Set(results.map((r) => r.category_id));
+}
+
+// Namen in der gespeicherten Schreibweise; null, wenn keine Liste oder ein Name unbekannt ist.
+export async function resolveUsers(db, names) {
+  if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) return null;
+  const found = await Promise.all(names.map((n) => userByName(db, n)));
+  if (found.some((u) => !u)) return null;
+  return [...new Set(found.map((u) => u.username))];
 }
