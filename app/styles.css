@@ -6,15 +6,15 @@
   --muted: #8c8ca3;
   --line: #ebebf2;
   --tile: #ececf3;
-  --accent: #3fe6c5;     /* Haupt-Buttons */
+  --accent: #ff8f7e;     /* Haupt-Buttons */
   --accent-ink: #1f1b66;
-  --accent-soft: #d8f1ee;
-  --accent-text: #149e86;
-  --banner: #e8e1f7;
+  --accent-soft: #ffe4df;
+  --accent-text: #d24b39;
+  --banner: #fbe9e4;
   --pos: #2eaf68;
-  --neg: #ef8a26;
+  --neg: #e5484d;
   --danger: #d9363e;
-  --mine: #eefaf7;
+  --mine: #fff4f2;
   --radius: 18px;
   font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--text);
@@ -209,7 +209,7 @@ dialog.sheet::backdrop { background: rgba(20, 18, 60, .35); }
 /* ---------- Bestätigung ---------- */
 .badge {
   flex: none; padding: 4px 10px; border-radius: 999px;
-  background: #fff1e3; color: var(--neg); font-weight: 700; font-size: .8rem;
+  background: #fff1e3; color: #ef8a26; font-weight: 700; font-size: .8rem;
 }
 .open-item { flex-direction: column; align-items: stretch !important; gap: 10px !important; border: 2px dashed var(--line); }
 .open-top { display: flex; align-items: center; gap: 12px; }
