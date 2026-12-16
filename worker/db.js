@@ -1,0 +1,166 @@
+// Alle SQL-Abfragen. `db` ist D1 (Cloudflare) oder der Adapter aus dev/d1.js.
+import { nameKey, OPEN } from './rules.js';
+
+const USER_COLS = 'username, name_key, salt, hash, token, is_admin';
+const POINT_COLS = 'id, category_id, from_user, to_user, amount, reason, created_at, status, decided_by, decided_at';
+
+export async function userByToken(db, token) {
+  const t = String(token == null ? '' : token).trim();
+  if (!t) return null;
+  return db.prepare(`SELECT ${USER_COLS} FROM users WHERE token = ?`).bind(t).first();
+}
+
+export async function userByName(db, name) {
+  const key = nameKey(name);
+  if (!key) return null;
+  return db.prepare(`SELECT ${USER_COLS} FROM users WHERE name_key = ?`).bind(key).first();
+}
+
+export async function listUsers(db) {
+  const { results } = await db.prepare(`SELECT ${USER_COLS} FROM users ORDER BY name_key`).all();
+  return results;
+}
+
+const USER_FIELDS = ['salt', 'hash', 'token', 'is_admin'];
+
+export async function updateUser(db, username, fields) {
+  const keys = Object.keys(fields).filter((k) => USER_FIELDS.includes(k));
+  if (!keys.length) return false;
+  const sql = `UPDATE users SET ${keys.map((k) => k + ' = ?').join(', ')} WHERE username = ?`;
+  const r = await db.prepare(sql).bind(...keys.map((k) => fields[k]), username).run();
+  return r.meta.changes > 0;
+}
+
+export async function insertUser(db, u) {
+  const r = await db
+    .prepare(
+      'INSERT INTO users (username, name_key, salt, hash, token, is_admin) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING'
+    )
+    .bind(u.username, nameKey(u.username), u.salt || '', u.hash || '', u.token || '', u.is_admin ? 1 : 0)
+    .run();
+  return r.meta.changes > 0;
+}
+
+export async function listCategories(db) {
+  const { results } = await db
+    .prepare('SELECT id, name, name_key, created_by, created_at, emoji FROM categories')
+    .all();
+  return results;
+}
+
+export async function categoryById(db, id) {
+  const v = String(id == null ? '' : id);
+  if (!v) return null;
+  return db
+    .prepare('SELECT id, name, name_key, created_by, created_at, emoji FROM categories WHERE id = ?')
+    .bind(v)
+    .first();
+}
+
+export async function insertCategory(db, c) {
+  const r = await db
+    .prepare(
+      'INSERT INTO categories (id, name, name_key, created_by, created_at, emoji) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(name_key) DO NOTHING'
+    )
+    .bind(c.id, c.name, nameKey(c.name), c.created_by || '', c.created_at || '', c.emoji || '')
+    .run();
+  return r.meta.changes > 0;
+}
+
+// Offene Punkte pro Kategorie, an denen `username` nicht beteiligt ist.
+// Vergleich in JS (nameKey), weil SQL lower() nur ASCII kann.
+export async function openCountsFor(db, username) {
+  const key = nameKey(username);
+  const { results } = await db
+    .prepare('SELECT category_id, from_user, to_user FROM points WHERE status = ?')
+    .bind(OPEN)
+    .all();
+  const out = {};
+  results.forEach((r) => {
+    if (nameKey(r.from_user) === key || nameKey(r.to_user) === key) return;
+    out[r.category_id] = (out[r.category_id] || 0) + 1;
+  });
+  return out;
+}
+
+export async function pointsOfCategory(db, categoryId) {
+  const { results } = await db
+    .prepare(`SELECT ${POINT_COLS} FROM points WHERE category_id = ? ORDER BY created_at, rowid`)
+    .bind(String(categoryId))
+    .all();
+  return results;
+}
+
+export async function pointById(db, id) {
+  const v = String(id == null ? '' : id);
+  if (!v) return null;
+  return db.prepare(`SELECT ${POINT_COLS} FROM points WHERE id = ?`).bind(v).first();
+}
+
+export async function insertPoint(db, p) {
+  await db
+    .prepare(`INSERT INTO points (${POINT_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(
+      p.id, p.category_id, p.from_user, p.to_user, p.amount, p.reason || '', p.created_at || '',
+      p.status || '', p.decided_by || '', p.decided_at || ''
+    )
+    .run();
+}
+
+// Nur aus `offen`; false = schon entschieden.
+export async function decidePoint(db, id, status, by, at) {
+  const r = await db
+    .prepare('UPDATE points SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = ?')
+    .bind(status, by, at, id, OPEN)
+    .run();
+  return r.meta.changes > 0;
+}
+
+// Liste ohne `data`.
+export async function proofsOfCategory(db, categoryId) {
+  const { results } = await db
+    .prepare(
+      `SELECT pr.id, pr.point_id, pr.uploaded_by, pr.created_at FROM proofs pr
+       JOIN points p ON p.id = pr.point_id
+       WHERE p.category_id = ? ORDER BY pr.created_at, pr.rowid`
+    )
+    .bind(String(categoryId))
+    .all();
+  return results;
+}
+
+// Atomar: höchstens `max` Bilder pro Punkt.
+export async function insertProofLimited(db, proof, max = 5) {
+  const r = await db
+    .prepare(
+      `INSERT INTO proofs (id, point_id, uploaded_by, created_at, data)
+       SELECT ?, ?, ?, ?, ? WHERE (SELECT count(*) FROM proofs WHERE point_id = ?) < ?`
+    )
+    .bind(proof.id, proof.point_id, proof.uploaded_by, proof.created_at, proof.data, proof.point_id, max)
+    .run();
+  return r.meta.changes > 0;
+}
+
+export async function proofById(db, id, withData = false) {
+  const v = String(id == null ? '' : id);
+  if (!v) return null;
+  const cols = 'id, point_id, uploaded_by, created_at' + (withData ? ', data' : '');
+  return db.prepare(`SELECT ${cols} FROM proofs WHERE id = ?`).bind(v).first();
+}
+
+export async function deleteProof(db, id) {
+  const r = await db.prepare('DELETE FROM proofs WHERE id = ?').bind(id).run();
+  return r.meta.changes > 0;
+}
+
+export async function getMeta(db, key) {
+  const row = await db.prepare('SELECT value FROM meta WHERE key = ?').bind(key).first();
+  return row ? row.value : null;
+}
+
+export async function setMeta(db, key, value) {
+  await db
+    .prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .bind(key, String(value))
+    .run();
+}
