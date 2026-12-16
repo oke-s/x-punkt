@@ -170,3 +170,53 @@ export async function setMeta(db, key, value) {
     .bind(key, String(value))
     .run();
 }
+
+// ---- Admin ----
+
+export async function pointCountsByCategory(db) {
+  const { results } = await db.prepare('SELECT category_id, count(*) AS n FROM points GROUP BY category_id').all();
+  const out = {};
+  results.forEach((r) => { out[r.category_id] = r.n; });
+  return out;
+}
+
+export async function updatePoint(db, id, fields) {
+  const keys = Object.keys(fields).filter((k) => ['amount', 'status', 'decided_by', 'decided_at'].includes(k));
+  if (!keys.length) return false;
+  const sql = `UPDATE points SET ${keys.map((k) => k + ' = ?').join(', ')} WHERE id = ?`;
+  const r = await db.prepare(sql).bind(...keys.map((k) => fields[k]), id).run();
+  return r.meta.changes > 0;
+}
+
+// Punkt samt Bildern in einem Batch (atomar).
+export async function deletePointWithProofs(db, id) {
+  const res = await db.batch([
+    db.prepare('DELETE FROM proofs WHERE point_id = ?').bind(id),
+    db.prepare('DELETE FROM points WHERE id = ?').bind(id),
+  ]);
+  return res[1].meta.changes > 0;
+}
+
+// Bedingt über name_key UNIQUE: false = Name vergeben (oder Kategorie fehlt).
+export async function renameCategory(db, id, name) {
+  const r = await db
+    .prepare('UPDATE OR IGNORE categories SET name = ?, name_key = ? WHERE id = ?')
+    .bind(name, nameKey(name), id)
+    .run();
+  return r.meta.changes > 0;
+}
+
+export async function setCategoryEmoji(db, id, emoji) {
+  const r = await db.prepare('UPDATE categories SET emoji = ? WHERE id = ?').bind(emoji, id).run();
+  return r.meta.changes > 0;
+}
+
+// Kategorie, Punkte und Bilder in einem Batch (atomar).
+export async function deleteCategoryCascade(db, id) {
+  const res = await db.batch([
+    db.prepare('DELETE FROM proofs WHERE point_id IN (SELECT id FROM points WHERE category_id = ?)').bind(id),
+    db.prepare('DELETE FROM points WHERE category_id = ?').bind(id),
+    db.prepare('DELETE FROM categories WHERE id = ?').bind(id),
+  ]);
+  return res[2].meta.changes > 0;
+}

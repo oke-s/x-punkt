@@ -1,5 +1,6 @@
 // Nutzer-Aktionen. Antworten haben dieselbe Form wie backend/logic.js.
 import * as q from './db.js';
+import { ADMIN_TABLE } from './admin.js';
 import {
   nameKey, cleanCategoryName, labelOf, cleanEmoji, parseAmount, computeRanking, newestFirst,
   isCounted, isInvolved, MAX_CATEGORY_NAME, MAX_REASON, MAX_PROOFS, MAX_PROOF_CHARS, JPEG_BASE64, OPEN, APPROVED,
@@ -180,6 +181,7 @@ const ACTIONS = {
   addProof: [addProof, true],
   getProof: [getProof, true],
   deleteProof: [deleteProof, true],
+  ...ADMIN_TABLE,
 };
 
 export async function handle(body, env, deps) {
