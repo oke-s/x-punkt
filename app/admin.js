@@ -66,6 +66,7 @@ export async function renderAdmin(ctx) {
           <span class="main">${escapeHtml(c.name)}<small>${c.points} ${c.points === 1 ? 'Punkt' : 'Punkte'}</small></span></span>
         <span class="adm-actions">
           <button type="button" class="link" data-points="${escapeHtml(c.id)}">Punkte</button>
+          <button type="button" class="link" data-members="${escapeHtml(c.id)}">Mitglieder (${(c.members || []).length})</button>
           <button type="button" class="link" data-rename="${escapeHtml(c.id)}">Umbenennen</button>
           <button type="button" class="link" data-emoji="${escapeHtml(c.id)}">Emoji</button>
           <button type="button" class="link danger" data-delcat="${escapeHtml(c.id)}">Löschen</button>
@@ -81,6 +82,7 @@ export async function renderAdmin(ctx) {
       })
     );
     body.querySelectorAll('[data-points]').forEach((b) => b.addEventListener('click', () => pointsView(find(b.dataset.points))));
+    body.querySelectorAll('[data-members]').forEach((b) => b.addEventListener('click', () => membersSheet(find(b.dataset.members), users)));
     body.querySelectorAll('[data-rename]').forEach((b) => b.addEventListener('click', () => renameSheet(find(b.dataset.rename))));
     body.querySelectorAll('[data-emoji]').forEach((b) => b.addEventListener('click', () => emojiSheet(find(b.dataset.emoji))));
     body.querySelectorAll('[data-delcat]').forEach((b) =>
@@ -143,6 +145,63 @@ export async function renderAdmin(ctx) {
   }
 
   // ---------- Sheets: Kategorien ----------
+
+  // Mitglieder entfernen (Punkte bleiben im Verlauf) und weitere hinzufügen.
+  function membersSheet(cat, users) {
+    let members = cat.members || [];
+    let changed = false;
+    const sheet = openSheet(`<div class="stack">
+      <h2>Mitglieder: ${escapeHtml(cat.name)}</h2>
+      <ul class="list" id="m-list"></ul>
+      <h3 class="emoji-title">Hinzufügen</h3>
+      <div class="chips" id="m-add"></div>
+      <p class="error" id="m-error"></p>
+      <button type="button" class="btn block" id="m-save">Hinzufügen</button></div>`);
+    const chosen = new Set();
+    const errEl = sheet.querySelector('#m-error');
+    const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const update = (res) => { members = res.members; changed = true; chosen.clear(); draw(); };
+    const draw = () => {
+      sheet.querySelector('#m-list').innerHTML = members.length
+        ? members.map((u) => `<li class="item adm-item"><span class="adm-top"><span class="main">${escapeHtml(u)}</span></span>
+            <span class="adm-actions"><button type="button" class="link danger" data-rm="${escapeHtml(u)}">Entfernen</button></span></li>`).join('')
+        : '<li class="empty">Keine Mitglieder.</li>';
+      const others = users.map((u) => u.username).filter((u) => !members.some((m) => same(m, u)));
+      sheet.querySelector('#m-add').innerHTML = others.length
+        ? others.map((u) => `<label class="chip"><input type="checkbox" value="${escapeHtml(u)}">${escapeHtml(u)}</label>`).join('')
+        : '<span class="muted">Alle sind schon dabei.</span>';
+      sheet.querySelector('#m-save').hidden = !others.length;
+      sheet.querySelectorAll('#m-add input').forEach((box) =>
+        box.addEventListener('change', () => { if (box.checked) chosen.add(box.value); else chosen.delete(box.value); })
+      );
+      sheet.querySelectorAll('[data-rm]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          if (!confirm(`${b.dataset.rm} aus „${cat.name}“ entfernen? Seine Punkte bleiben im Verlauf.`)) return;
+          errEl.textContent = '';
+          try {
+            update(await busy(b, '…', () => call('adminRemoveMember', { categoryId: cat.id, username: b.dataset.rm })));
+          } catch (err) {
+            errEl.textContent = errText(err);
+          }
+        })
+      );
+    };
+    sheet.querySelector('#m-save').addEventListener('click', async (e) => {
+      errEl.textContent = '';
+      if (!chosen.size) { errEl.textContent = 'Bitte mindestens eine Person auswählen.'; return; }
+      try {
+        update(await busy(e.currentTarget, 'Einen Moment …', () => call('adminAddMembers', { categoryId: cat.id, usernames: [...chosen] })));
+      } catch (err) {
+        errEl.textContent = errText(err);
+      }
+    });
+    sheet.addEventListener('close', () => {
+      if (!changed) return;
+      clearCaches();
+      if (alive()) overview();
+    });
+    draw();
+  }
 
   function renameSheet(cat) {
     const sheet = openSheet(`<form id="r-form" class="stack">
