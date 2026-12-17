@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS invites (
   username TEXT NOT NULL,
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
-  used_at TEXT NOT NULL DEFAULT ''
+  used_at TEXT NOT NULL DEFAULT '',
+  redeem_id TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_invites_username ON invites(username);

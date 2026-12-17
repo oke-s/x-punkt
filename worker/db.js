@@ -312,8 +312,14 @@ export async function inviteByHash(db, tokenHash) {
   return db.prepare('SELECT token_hash, username, created_at, expires_at, used_at FROM invites WHERE token_hash = ?').bind(tokenHash).first();
 }
 
-// Bedingt: nur der erste Aufruf für einen unbenutzten Link gewinnt.
-export async function markInviteUsed(db, tokenHash, at) {
-  const r = await db.prepare("UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at = ''").bind(at, tokenHash).run();
-  return r.meta.changes === 1;
+// Link einlösen und Passwort setzen in einer Transaktion: Scheitert etwas, bleibt der Link gültig.
+// Nur der erste Aufruf für einen unbenutzten, nicht abgelaufenen Link gewinnt (redeem_id ist pro Aufruf eindeutig).
+export async function redeemInvite(db, { tokenHash, at, redeemId, username, salt, hash, token }) {
+  const res = await db.batch([
+    db.prepare("UPDATE invites SET used_at = ?, redeem_id = ? WHERE token_hash = ? AND used_at = '' AND expires_at > ?").bind(at, redeemId, tokenHash, at),
+    db
+      .prepare('UPDATE users SET salt = ?, hash = ?, token = ? WHERE username = ? AND EXISTS (SELECT 1 FROM invites WHERE token_hash = ? AND redeem_id = ?)')
+      .bind(salt, hash, token, username, tokenHash, redeemId),
+  ]);
+  return res[1].meta.changes === 1;
 }

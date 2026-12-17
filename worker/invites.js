@@ -42,10 +42,12 @@ export async function redeemInvite(body, { DB: db }, deps) {
   if (!found) return INVALID;
   const password = cleanPassword(body.password);
   if (password === null) return fail('invalid_input');
-  if (!(await q.markInviteUsed(db, found.row.token_hash, deps.now()))) return INVALID;
   const { salt, hash } = await hashPassword(deps, password);
   const token = deps.uuid() + deps.uuid(); // alte Sitzungen enden damit
-  await q.updateUser(db, found.user.username, { salt, hash, token });
+  const redeemed = await q.redeemInvite(db, {
+    tokenHash: found.row.token_hash, at: deps.now(), redeemId: deps.uuid(), username: found.user.username, salt, hash, token,
+  });
+  if (!redeemed) return INVALID;
   return ok({ token, username: found.user.username, admin: !!found.user.is_admin });
 }
 

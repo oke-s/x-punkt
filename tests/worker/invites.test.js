@@ -139,3 +139,13 @@ test('only admins', async () => {
   assert.equal((await ctx.as('Ben')('adminCreateLink', { username: 'Ben' })).error, 'not_allowed');
   assert.equal((await ctx.admin('adminCreateLink', { username: 'Zoe' })).error, 'not_found');
 });
+
+test('failed redeem keeps the link usable', async () => {
+  const ctx = await setup();
+  const { invite } = (await ctx.admin('adminInviteUser', { username: 'Dora' })).data;
+  await ctx.db.exec("CREATE TRIGGER boom BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, 'boom'); END;");
+  assert.equal((await ctx.call('redeemInvite', { invite, password: 'a' })).error, 'server_error');
+  await ctx.db.exec('DROP TRIGGER boom;');
+  assert.equal((await ctx.call('inviteInfo', { invite })).ok, true);
+  assert.equal((await ctx.call('redeemInvite', { invite, password: 'a' })).ok, true);
+});
