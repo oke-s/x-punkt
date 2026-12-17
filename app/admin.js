@@ -2,6 +2,7 @@
 import { call } from './api.js';
 import { escapeHtml, errorMessage, formatAmount, formatTime, dayLabel, categoryTile, initial } from './format.js';
 import { emojiPickerHtml, bindEmojiPicker } from './emojis.js';
+import { inviteLink, shareText } from './invite.js';
 
 const STATUS_LABEL = { offen: 'offen', 'bestätigt': 'bestätigt', abgelehnt: 'abgelehnt' };
 
@@ -54,12 +55,12 @@ export async function renderAdmin(ctx) {
     root.querySelector('#adm-body').innerHTML = `
       <h2>Personen</h2>
       <ul class="list">${users.map((u) => `<li class="item adm-item">
-        <span class="adm-top"><span class="main">${escapeHtml(u.username)}${u.admin ? ' <span class="muted">(Admin)</span>' : ''}${u.loggedIn ? '<small>angemeldet</small>' : ''}</span></span>
+        <span class="adm-top"><span class="main">${escapeHtml(u.username)}${u.admin ? ' <span class="muted">(Admin)</span>' : ''}${u.invited ? '<small>eingeladen</small>' : u.loggedIn ? '<small>angemeldet</small>' : ''}</span></span>
         <span class="adm-actions">
-          <button type="button" class="link" data-pw="${escapeHtml(u.username)}">Passwort setzen</button>
+          <button type="button" class="link" data-link="${escapeHtml(u.username)}">Link zum Passwort setzen</button>
           <button type="button" class="link" data-out="${escapeHtml(u.username)}">Überall abmelden</button>
         </span></li>`).join('')}</ul>
-      <div class="actions-bottom"><button class="btn soft block" id="adm-new-user">＋ Person anlegen</button></div>
+      <div class="actions-bottom"><button class="btn soft block" id="adm-new-user">＋ Person einladen</button></div>
       <h2>Kategorien</h2>
       ${categories.length ? `<ul class="list">${categories.map((c) => `<li class="item adm-item">
         <span class="adm-top"><span class="tile">${escapeHtml(categoryTile(c))}</span>
@@ -73,8 +74,8 @@ export async function renderAdmin(ctx) {
         </span></li>`).join('')}</ul>` : '<p class="empty">Keine Kategorien.</p>'}`;
     const find = (id) => categories.find((c) => c.id === id);
     const body = root.querySelector('#adm-body');
-    body.querySelector('#adm-new-user').addEventListener('click', () => newUserSheet());
-    body.querySelectorAll('[data-pw]').forEach((b) => b.addEventListener('click', () => passwordSheet(b.dataset.pw)));
+    body.querySelector('#adm-new-user').addEventListener('click', () => inviteSheet(categories));
+    body.querySelectorAll('[data-link]').forEach((b) => b.addEventListener('click', () => linkSheet(b.dataset.link)));
     body.querySelectorAll('[data-out]').forEach((b) =>
       b.addEventListener('click', async () => {
         if (!confirm(`${b.dataset.out} überall abmelden?`)) return;
@@ -96,52 +97,75 @@ export async function renderAdmin(ctx) {
 
   // ---------- Sheets: Personen ----------
 
-  function newUserSheet() {
+  // Person nur mit Namen anlegen, optional direkt in Kategorien; danach den Link zeigen.
+  function inviteSheet(categories) {
     const sheet = openSheet(`<form id="u-form" class="stack">
-      <h2>Person anlegen</h2>
-      <div><label for="nu">Nutzername</label><input id="nu" name="username" maxlength="30" autocomplete="off" autocapitalize="none" required></div>
-      <div><label for="np">Passwort</label><input id="np" name="password" type="text" maxlength="100" autocomplete="off" required></div>
+      <h2>Person einladen</h2>
+      <div><label for="nu">Name</label><input id="nu" name="username" maxlength="30" autocomplete="off" autocapitalize="none" required></div>
+      <h3 class="emoji-title">In welche Kategorien?</h3>
+      <div class="chips">${categories.length
+        ? categories.map((c) => `<label class="chip"><input type="checkbox" value="${escapeHtml(c.id)}">${escapeHtml(categoryTile(c))} ${escapeHtml(c.name)}</label>`).join('')
+        : '<span class="muted">Noch keine Kategorien.</span>'}</div>
       <p class="error" id="u-error"></p>
-      <button class="btn block" type="submit">Anlegen</button></form>`);
+      <button class="btn block" type="submit">Einladen</button></form>`);
     const form = sheet.querySelector('form');
+    sheet.addEventListener('close', () => {
+      if (!sheet.dataset.changed) return;
+      clearCaches();
+      if (alive()) overview();
+    });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       sheet.querySelector('#u-error').textContent = '';
+      const categoryIds = [...form.querySelectorAll('.chips input:checked')].map((b) => b.value);
       try {
-        await busy(form.querySelector('[type=submit]'), 'Einen Moment …', () =>
-          call('adminCreateUser', { username: form.username.value, password: form.password.value })
+        const data = await busy(form.querySelector('[type=submit]'), 'Einen Moment …', () =>
+          call('adminInviteUser', { username: form.username.value, categoryIds })
         );
-        clearCaches();
-        sheet.close();
-        if (alive()) overview();
+        sheet.dataset.changed = '1';
+        showLink(sheet, data);
       } catch (err) {
         sheet.querySelector('#u-error').textContent = errText(err);
       }
     });
   }
 
-  function passwordSheet(username) {
-    const sheet = openSheet(`<form id="p-form" class="stack">
-      <h2>Passwort für ${escapeHtml(username)}</h2>
-      <p class="muted">${escapeHtml(username)} wird dadurch überall abgemeldet.</p>
-      <div><label for="pp">Neues Passwort</label><input id="pp" name="password" type="text" maxlength="100" autocomplete="off" required></div>
-      <p class="error" id="p-error"></p>
-      <button class="btn block" type="submit">Passwort setzen</button></form>`);
-    const form = sheet.querySelector('form');
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      sheet.querySelector('#p-error').textContent = '';
+  // Neuer Link zum (Neu-)Setzen des Passworts; ältere Links der Person werden ungültig.
+  async function linkSheet(username) {
+    const sheet = openSheet(`<div class="stack" id="l-body"><h2>Link für ${escapeHtml(username)}</h2><p class="loading">Lade …</p></div>`);
+    try {
+      const data = await call('adminCreateLink', { username });
+      if (sheet.open) showLink(sheet, data);
+    } catch (err) {
+      const body = sheet.querySelector('#l-body');
+      if (body) body.innerHTML = `<h2>Link für ${escapeHtml(username)}</h2><p class="error">${escapeHtml(errText(err))}</p>`;
+    }
+  }
+
+  function showLink(sheet, { username, invite }) {
+    const link = inviteLink(location.href, invite);
+    const html = `<div class="stack" id="l-body">
+      <h2>Link für ${escapeHtml(username)}</h2>
+      <input id="l-url" type="text" readonly value="${escapeHtml(link)}">
+      <p class="muted" style="margin:0 4px">Gilt 7 Tage, einmal.</p>
+      <button type="button" class="btn block" id="l-copy">Kopieren</button>
+      ${navigator.share ? '<button type="button" class="btn soft block" id="l-share">Teilen</button>' : ''}</div>`;
+    const old = sheet.querySelector('#l-body, form');
+    old.insertAdjacentHTML('afterend', html);
+    old.remove();
+    sheet.querySelector('#l-url').addEventListener('focus', (e) => e.target.select());
+    sheet.querySelector('#l-copy').addEventListener('click', async (e) => {
+      const b = e.currentTarget;
       try {
-        await busy(form.querySelector('[type=submit]'), 'Einen Moment …', () =>
-          call('adminSetPassword', { username, password: form.password.value })
-        );
-        clearCaches();
-        sheet.close();
-        if (alive()) overview();
-      } catch (err) {
-        sheet.querySelector('#p-error').textContent = errText(err);
+        await navigator.clipboard.writeText(link);
+        b.textContent = 'Kopiert';
+      } catch {
+        sheet.querySelector('#l-url').select();
+        b.textContent = 'Bitte manuell kopieren';
       }
     });
+    const share = sheet.querySelector('#l-share');
+    if (share) share.addEventListener('click', () => navigator.share({ text: shareText(username, link) }).catch(() => {}));
   }
 
   // ---------- Sheets: Kategorien ----------
