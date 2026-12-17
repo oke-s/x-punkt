@@ -1,10 +1,11 @@
-import { call, login, logout, isLoggedIn, isAdmin, refreshAdmin, currentUser, ApiError } from './api.js';
+import { call, login, redeemInvite, logout, isLoggedIn, isAdmin, refreshAdmin, currentUser, ApiError } from './api.js';
 import { escapeHtml, errorMessage, formatAmount, formatTime, groupByDay, initial, animal, dayLabel, categoryTile } from './format.js';
 import { emojiPickerHtml, bindEmojiPicker } from './emojis.js';
 import { renderAdmin } from './admin.js';
 import { readCache, writeCache, clearCache, loadWithCache } from './cache.js';
 import { applyPending, openFromPoint, savedPointEffect } from './optimistic.js';
 import { recipientsOf } from './members.js';
+import { inviteFromHash } from './invite.js';
 import { createProofCache, prepareImage, base64ToBlob } from './proofs.js';
 import { reactionRow, toggleReaction, summarize, myEmoji, serialByKey } from './reactions.js';
 
@@ -118,6 +119,55 @@ function renderLogin() {
       else location.hash = '#/';
     } catch (err) {
       document.getElementById('login-error').textContent = errText(err);
+    }
+  });
+}
+
+// ---------- Einladungs- bzw. Passwort-Link ----------
+
+async function renderInvite(invite) {
+  const id = ++renderId;
+  topbar.hidden = true;
+  view.innerHTML = `<section class="login"><h1>X<span>-Punkt</span></h1><p class="loading">Lade …</p></section>`;
+  let info;
+  try {
+    info = await call('inviteInfo', { invite });
+  } catch (err) {
+    if (id !== renderId) return;
+    view.innerHTML = `<section class="login"><h1>X<span>-Punkt</span></h1>
+      <p class="notice">${escapeHtml(errText(err))}</p>
+      <a class="btn block" href="#/">Zur Anmeldung</a></section>`;
+    return;
+  }
+  if (id !== renderId) return;
+  view.innerHTML = `
+    <section class="login">
+      <h1>Hallo ${escapeHtml(info.username)}</h1>
+      <p class="tagline">${info.reset ? 'Setz ein neues Passwort.' : 'Setz dein Passwort für X-Punkt.'}</p>
+      <form class="stack" id="invite-form">
+        <input type="text" name="username" autocomplete="username" value="${escapeHtml(info.username)}" hidden readonly>
+        <div><label for="p1">Passwort</label><input id="p1" name="p1" type="password" autocomplete="new-password" maxlength="100" required></div>
+        <div><label for="p2">Passwort wiederholen</label><input id="p2" name="p2" type="password" autocomplete="new-password" maxlength="100" required></div>
+        <button class="btn block" type="submit">Passwort speichern</button>
+        <p class="error" id="invite-error"></p>
+      </form>
+    </section>`;
+  const form = document.getElementById('invite-form');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('invite-error');
+    errEl.textContent = '';
+    if (form.p1.value !== form.p2.value) {
+      errEl.textContent = 'Die Passwörter stimmen nicht überein.';
+      return;
+    }
+    try {
+      await busy(form.querySelector('button'), 'Einen Moment …', () => redeemInvite(invite, form.p1.value));
+      resetSession();
+      history.replaceState(null, '', '#/');
+      route();
+    } catch (err) {
+      errEl.textContent = errText(err);
     }
   });
 }
@@ -823,6 +873,8 @@ function openProofSheet(entry, categoryId) {
 
 function route() {
   setStatus('');
+  const invite = inviteFromHash(location.hash);
+  if (invite) return renderInvite(invite);
   if (!isLoggedIn()) {
     renderId++;
     return renderLogin();

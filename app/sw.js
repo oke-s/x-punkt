@@ -1,6 +1,6 @@
 // Service Worker: nur für Installierbarkeit und schnelleres Laden der App-Hülle.
 // Network-first: immer die neueste Version, Cache nur als Rückfall. API-Aufrufe werden nie gecacht.
-const CACHE = 'x-punkt-v16';
+const CACHE = 'x-punkt-v17';
 const KEEP = [CACHE, 'x-punkt-proofs']; // Beweisbilder überleben Deploys
 const SHELL = [
   './',
@@ -16,6 +16,7 @@ const SHELL = [
   'proofs.js',
   'reactions.js',
   'members.js',
+  'invite.js',
   'config.js',
   'manifest.webmanifest',
   'icons/icon.svg',

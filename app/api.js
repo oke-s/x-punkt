@@ -60,7 +60,15 @@ export async function call(action, params = {}) {
 }
 
 export async function login(username, password) {
-  const data = await call('login', { username, password });
+  return startSession(await call('login', { username, password }));
+}
+
+// Link einlösen: Passwort setzen und – wie beim Login – als diese Person angemeldet sein.
+export async function redeemInvite(invite, password) {
+  return startSession(await call('redeemInvite', { invite, password }));
+}
+
+async function startSession(data) {
   clearCache(localStorage);
   await clearProofCache({ caches: globalThis.caches, storage: localStorage });
   localStorage.setItem('xp_token', data.token);

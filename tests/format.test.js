@@ -152,3 +152,9 @@ test('errorMessage explains not_member', async () => {
   const { errorMessage } = await load();
   assert.equal(errorMessage('not_member'), 'Du bist (oder die Person ist) kein Mitglied dieser Kategorie.');
 });
+
+test('errorMessage explains invite errors', async () => {
+  const { errorMessage } = await load();
+  assert.equal(errorMessage('invite_invalid'), 'Dieser Link gilt nicht mehr. Frag nach einem neuen.');
+  assert.equal(errorMessage('duplicate_name'), 'Diesen Namen gibt es schon.');
+});

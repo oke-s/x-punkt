@@ -117,6 +117,8 @@ const MESSAGES = {
   too_large: 'Das Bild ist zu groß.',
   too_many_proofs: 'Mehr als 5 Bilder pro Punkt gehen nicht.',
   maintenance: 'Gerade wird umgezogen – bitte in ein paar Minuten nochmal.',
+  invite_invalid: 'Dieser Link gilt nicht mehr. Frag nach einem neuen.',
+  duplicate_name: 'Diesen Namen gibt es schon.',
   invalid_emoji: 'Bitte genau ein Emoji wählen – Tiere sind schon für Personen vergeben.',
 };
 
