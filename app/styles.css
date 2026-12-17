@@ -16,10 +16,31 @@
   --danger: #d9363e;
   --mine: #fff4f2;
   --radius: 18px;
+  color-scheme: light dark;
   font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--text);
   background: var(--bg);
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Dunkelmodus nach Systemeinstellung (Neutralgrau, Akzent bleibt Koralle). */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121214;
+    --card: #1d1d21;
+    --ink: #f2f2f5;
+    --text: #d6d6db;
+    --muted: #8d8d96;
+    --line: #2b2b31;
+    --tile: #2a2a31;
+    --accent-soft: #3a2523;
+    --accent-text: #ff9d8d;
+    --banner: #2a2220;
+    --pos: #4cd38a;
+    --neg: #ff6b6f;
+    --danger: #ff6b6f;
+    --mine: #2b201f;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -305,3 +326,14 @@ body:has(.fab) .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
 .react.empty { opacity: .45; }
 .react.mine { border-color: var(--accent); background: var(--accent-soft); }
 .react.mine .n { color: var(--accent-text); }
+
+/* ---------- Dunkelmodus: feste Farben (am Ende, damit sie gewinnen) ---------- */
+@media (prefers-color-scheme: dark) {
+  #flash { background: #3a1f22; }
+  .sheet .close { background: #3a3a46; }
+  .badge { background: #3a2a1a; }
+  .thumb button { color: var(--bg); }
+  .skel { background-image: linear-gradient(90deg, var(--tile) 25%, var(--line) 50%, var(--tile) 75%); }
+  .fab { box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+  dialog.sheet::backdrop { background: rgba(0, 0, 0, .55); }
+}
