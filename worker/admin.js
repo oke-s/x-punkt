@@ -2,33 +2,23 @@
 import * as q from './db.js';
 import {
   cleanCategoryName, labelOf, cleanEmoji, parseAmount, newestFirst, MAX_CATEGORY_NAME, OPEN, APPROVED,
+  MAX_USERNAME, cleanPassword,
 } from './rules.js';
+import { inviteUser, createLink, hashPassword } from './invites.js';
 
 const ok = (data) => ({ ok: true, data });
 const fail = (error) => ({ ok: false, error });
 
-const MAX_USERNAME = 30;
-const MAX_PASSWORD = 100;
 const ADMIN_STATUS = [OPEN, APPROVED, 'abgelehnt'];
 
 const guard = (fn) => (body, env, deps, me) => (me && me.is_admin ? fn(body, env, deps, me) : fail('not_allowed'));
-
-const cleanPassword = (raw) => {
-  const p = String(raw == null ? '' : raw);
-  return p && p.length <= MAX_PASSWORD ? p : null;
-};
-
-async function hashPassword(deps, password) {
-  const salt = deps.uuid();
-  return { salt, hash: await deps.sha256Hex(salt + ':' + password) };
-}
 
 async function overview(body, { DB: db }) {
   const [users, categories, counts] = await Promise.all([q.listUsers(db), q.listCategories(db), q.pointCountsByCategory(db)]);
   const members = await Promise.all(categories.map((c) => q.membersOf(db, c.id)));
   const membersBy = Object.fromEntries(categories.map((c, i) => [c.id, members[i]]));
   return ok({
-    users: users.map((u) => ({ username: u.username, admin: !!u.is_admin, loggedIn: !!u.token })),
+    users: users.map((u) => ({ username: u.username, admin: !!u.is_admin, loggedIn: !!u.token, invited: !u.hash })),
     categories: categories
       .map((c) => ({ id: c.id, name: c.name, label: labelOf(c.name), emoji: c.emoji || '', points: counts[c.id] || 0, members: membersBy[c.id] }))
       .sort((a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' })),
@@ -170,6 +160,8 @@ export const ADMIN_ACTIONS = {
   adminDeleteCategory: deleteCategory,
   adminAddMembers: addMembersAdmin,
   adminRemoveMember: removeMember,
+  adminInviteUser: inviteUser,
+  adminCreateLink: createLink,
 };
 
 // name -> [guarded handler, needsAuth] für die Tabelle in actions.js

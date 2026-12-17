@@ -299,3 +299,21 @@ export async function resolveUsers(db, names) {
   if (found.some((u) => !u)) return null;
   return [...new Set(found.map((u) => u.username))];
 }
+
+// Neuer Link für eine Person; ihre unbenutzten älteren Links werden ungültig.
+export async function replaceInvite(db, { tokenHash, username, createdAt, expiresAt }) {
+  await db.batch([
+    db.prepare("DELETE FROM invites WHERE username = ? AND used_at = ''").bind(username),
+    db.prepare('INSERT INTO invites (token_hash, username, created_at, expires_at) VALUES (?, ?, ?, ?)').bind(tokenHash, username, createdAt, expiresAt),
+  ]);
+}
+
+export async function inviteByHash(db, tokenHash) {
+  return db.prepare('SELECT token_hash, username, created_at, expires_at, used_at FROM invites WHERE token_hash = ?').bind(tokenHash).first();
+}
+
+// Bedingt: nur der erste Aufruf für einen unbenutzten Link gewinnt.
+export async function markInviteUsed(db, tokenHash, at) {
+  const r = await db.prepare("UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at = ''").bind(at, tokenHash).run();
+  return r.meta.changes === 1;
+}

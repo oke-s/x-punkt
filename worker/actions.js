@@ -1,6 +1,7 @@
 // Nutzer-Aktionen. Antworten haben dieselbe Form wie im früheren Apps-Script-Backend.
 import * as q from './db.js';
 import { ADMIN_TABLE } from './admin.js';
+import { inviteInfo, redeemInvite } from './invites.js';
 import {
   nameKey, cleanCategoryName, labelOf, cleanEmoji, parseAmount, computeRanking, newestFirst,
   isCounted, isInvolved, MAX_CATEGORY_NAME, MAX_REASON, MAX_PROOFS, MAX_PROOF_CHARS, JPEG_BASE64, OPEN, APPROVED, REACTIONS,
@@ -218,6 +219,8 @@ async function react(body, { DB: db }, deps, me) {
 // name -> [handler, needsAuth]
 const ACTIONS = {
   login: [login, false],
+  inviteInfo: [inviteInfo, false],
+  redeemInvite: [redeemInvite, false],
   whoami: [whoami, true],
   listUsers: [listUsers, true],
   listCategories: [listCategories, true],

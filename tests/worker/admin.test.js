@@ -28,9 +28,9 @@ test('adminOverview', async () => {
   const { admin } = await setup();
   const res = await admin('adminOverview');
   assert.deepEqual(res.data.users, [
-    { username: 'Anna', admin: true, loggedIn: true },
-    { username: 'Ben', admin: false, loggedIn: true },
-    { username: 'Carla', admin: false, loggedIn: true },
+    { username: 'Anna', admin: true, loggedIn: true, invited: false },
+    { username: 'Ben', admin: false, loggedIn: true, invited: false },
+    { username: 'Carla', admin: false, loggedIn: true, invited: false },
   ]);
   assert.deepEqual(res.data.categories, [{ id: 'c1', name: 'Bier', label: 'Bier-Punkt', emoji: '', points: 2, members: ['Anna', 'Ben', 'Carla'] }]);
 });

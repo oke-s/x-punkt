@@ -100,6 +100,15 @@ function newestFirst(points) {
 // Erlaubte Reaktionen an Vergaben, in Anzeigereihenfolge.
 const REACTIONS = ['😂', '🔥', '👎'];
 
+const MAX_USERNAME = 30;
+const MAX_PASSWORD = 100;
+
+// Passwort oder null, wenn leer bzw. zu lang.
+function cleanPassword(raw) {
+  const p = String(raw == null ? '' : raw);
+  return p && p.length <= MAX_PASSWORD ? p : null;
+}
+
 function nameKey(s) {
   return String(s == null ? '' : s).trim().toLowerCase();
 }
@@ -108,5 +117,5 @@ export {
   normName, nameKey, cleanCategoryName, labelOf, cleanEmoji, parseAmount, computeRanking, newestFirst,
   isCounted, isInvolved,
   MAX_CATEGORY_NAME, MAX_AMOUNT, MAX_REASON, MAX_PROOFS, MAX_PROOF_CHARS, JPEG_BASE64,
-  OPEN, APPROVED, MAX_EMOJI, REACTIONS,
+  OPEN, APPROVED, MAX_EMOJI, REACTIONS, MAX_USERNAME, MAX_PASSWORD, cleanPassword,
 };
