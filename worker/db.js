@@ -1,7 +1,7 @@
 // Alle SQL-Abfragen. `db` ist D1 (Cloudflare) oder der Adapter aus dev/d1.js.
-import { nameKey, OPEN } from './rules.js';
+import { nameKey, OPEN, APPROVED } from './rules.js';
 
-const USER_COLS = 'username, name_key, salt, hash, token, is_admin';
+const USER_COLS = 'username, name_key, salt, hash, token, is_admin, seen_until';
 const POINT_COLS = 'id, category_id, from_user, to_user, amount, reason, created_at, status, decided_by, decided_at';
 
 export async function userByToken(db, token) {
@@ -322,4 +322,23 @@ export async function redeemInvite(db, { tokenHash, at, redeemId, username, salt
       .bind(salt, hash, token, username, tokenHash, redeemId),
   ]);
   return res[1].meta.changes === 1;
+}
+
+// Für jemanden zählende Punkte, die nach `after` gezählt wurden (neueste zuerst), samt Kategorie.
+export async function newPointsFor(db, username, after) {
+  const { results } = await db
+    .prepare(
+      `SELECT p.id, p.category_id, p.from_user, p.to_user, p.amount, p.reason, p.decided_at, c.name, c.emoji
+       FROM points p JOIN categories c ON c.id = p.category_id
+       WHERE p.status = ? AND p.decided_at > ? ORDER BY p.decided_at DESC, p.rowid DESC`
+    )
+    .bind(APPROVED, after)
+    .all();
+  const key = nameKey(username);
+  return results.filter((r) => nameKey(r.to_user) === key);
+}
+
+// Rückt „gesehen bis“ nur vor, nie zurück.
+export async function setSeenUntil(db, username, at) {
+  await db.prepare('UPDATE users SET seen_until = ? WHERE username = ? AND seen_until < ?').bind(at, username, at).run();
 }

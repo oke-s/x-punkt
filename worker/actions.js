@@ -217,6 +217,48 @@ async function react(body, { DB: db }, deps, me) {
 }
 
 // name -> [handler, needsAuth]
+const NEWS_MAX = 20;
+const MAX_SEEN = 40;
+
+// Neue, für mich zählende Punkte seit „gesehen bis“. Beim ersten Mal nur den Stand setzen.
+async function news(body, { DB: db }, deps, me) {
+  if (!me.seen_until) {
+    await q.setSeenUntil(db, me.username, deps.now());
+    return ok({ points: [], more: 0, until: '', rank: null });
+  }
+  const rows = await q.newPointsFor(db, me.username, me.seen_until);
+  let rank = null;
+  const ids = new Set(rows.map((r) => r.category_id));
+  if (ids.size === 1) {
+    const id = rows[0].category_id;
+    const [members, all] = await Promise.all([q.membersOf(db, id), q.pointsOfCategory(db, id)]);
+    const mine = computeRanking(members, all.filter(isCounted)).find((r) => nameKey(r.username) === nameKey(me.username));
+    if (mine) rank = { rank: mine.rank, of: members.length };
+  }
+  return ok({
+    points: rows.slice(0, NEWS_MAX).map((r) => ({
+      id: r.id,
+      categoryId: r.category_id,
+      category: { name: r.name, label: labelOf(r.name), emoji: r.emoji || '' },
+      from: r.from_user,
+      amount: Number(r.amount),
+      reason: r.reason || '',
+      countedAt: r.decided_at,
+    })),
+    more: Math.max(0, rows.length - NEWS_MAX),
+    until: rows.length ? rows[0].decided_at : '',
+    rank,
+  });
+}
+
+async function markSeen(body, { DB: db }, deps, me) {
+  const until = body.until;
+  if (typeof until !== 'string' || !until || until.length > MAX_SEEN) return fail('invalid_input');
+  const now = deps.now();
+  await q.setSeenUntil(db, me.username, until > now ? now : until);
+  return ok({ until: (await q.userByName(db, me.username)).seen_until });
+}
+
 const ACTIONS = {
   login: [login, false],
   inviteInfo: [inviteInfo, false],
@@ -234,6 +276,8 @@ const ACTIONS = {
   deleteProof: [deleteProof, true],
   react: [react, true],
   addMembers: [addMembers, true],
+  news: [news, true],
+  markSeen: [markSeen, true],
   ...ADMIN_TABLE,
 };
 

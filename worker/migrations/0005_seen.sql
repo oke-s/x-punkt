@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN seen_until TEXT NOT NULL DEFAULT '';
