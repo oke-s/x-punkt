@@ -81,13 +81,19 @@ async function updatePoint(body, { DB: db }, deps, me) {
     if (amount === null) return fail('invalid_input');
     fields.amount = amount;
   }
+  if (body.status !== undefined && !ADMIN_STATUS.includes(body.status)) return fail('invalid_input');
+  if (body.amount === undefined && body.status === undefined) return fail('invalid_input');
   if (body.status !== undefined) {
-    if (!ADMIN_STATUS.includes(body.status)) return fail('invalid_input');
-    fields.status = body.status;
-    fields.decided_by = body.status === OPEN ? '' : me.username;
-    fields.decided_at = body.status === OPEN ? '' : deps.now();
+    const point = await q.pointById(db, String(body.id == null ? '' : body.id));
+    if (!point) return fail('not_found');
+    // Gleicher Status: nichts neu entscheiden (sonst gäbe es z. B. erneut einen Glückwunsch).
+    if (point.status !== body.status) {
+      fields.status = body.status;
+      fields.decided_by = body.status === OPEN ? '' : me.username;
+      fields.decided_at = body.status === OPEN ? '' : deps.now();
+    }
   }
-  if (!Object.keys(fields).length) return fail('invalid_input');
+  if (!Object.keys(fields).length) return ok({ ...(await q.pointById(db, body.id)) });
   if (!(await q.updatePoint(db, String(body.id == null ? '' : body.id), fields))) return fail('not_found');
   return ok({ ...(await q.pointById(db, body.id)) });
 }

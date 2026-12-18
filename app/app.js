@@ -170,7 +170,7 @@ function showNews(data) {
       <p class="error" id="n-error"></p>
     </div>`);
   sheet.addEventListener('close', () => {
-    call('markSeen', { until: data.until }).catch(() => {});
+    call('markSeen', { until: data.until }, { keepalive: true }).catch(() => {});
   });
   sheet.querySelector('#n-close').addEventListener('click', () => sheet.close());
   sheet.querySelector('#n-share').addEventListener('click', async (e) => {

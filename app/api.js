@@ -34,7 +34,8 @@ export function logout() {
   clearProofCache({ caches: globalThis.caches, storage: localStorage });
 }
 
-export async function call(action, params = {}) {
+// opts.keepalive: Anfrage überlebt Reload/Schließen der Seite (z. B. „gesehen“ melden).
+export async function call(action, params = {}, opts = {}) {
   const token = localStorage.getItem('xp_token') || undefined;
   let res;
   try {
@@ -43,6 +44,7 @@ export async function call(action, params = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ ...params, action, token }),
+      ...(opts.keepalive ? { keepalive: true } : {}),
     });
     res = await response.json();
   } catch {

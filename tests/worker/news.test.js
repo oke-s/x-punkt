@@ -139,3 +139,15 @@ test('markSeen input', async () => {
   assert.equal((await ctx.ben('markSeen', { until: 5 })).error, 'invalid_input');
   assert.equal((await ctx.ben('markSeen', { until: 'x'.repeat(41) })).error, 'invalid_input');
 });
+
+test('admin re-confirming a counted point does not congratulate again', async () => {
+  const ctx = await setup({});
+  await ctx.dbm.updateUser(ctx.db, 'Anna', { is_admin: 1 });
+  await ctx.start();
+  const p = await ctx.give('Anna', 'c3', 1);
+  const { until } = (await ctx.ben('news')).data;
+  await ctx.ben('markSeen', { until });
+  ctx.later();
+  assert.equal((await ctx.as('Anna')('adminUpdatePoint', { id: p.id, status: 'bestätigt' })).ok, true);
+  assert.deepEqual((await ctx.ben('news')).data.points, []);
+});
