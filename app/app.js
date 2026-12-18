@@ -7,6 +7,7 @@ import { applyPending, openFromPoint, savedPointEffect } from './optimistic.js';
 import { recipientsOf } from './members.js';
 import { inviteFromHash } from './invite.js';
 import { newsHeadline, newsLine, sumText, shouldCheck } from './news.js';
+import { shareNews } from './shareimage.js';
 import { createProofCache, prepareImage, base64ToBlob } from './proofs.js';
 import { reactionRow, toggleReaction, summarize, myEmoji, serialByKey } from './reactions.js';
 
@@ -164,12 +165,22 @@ function showNews(data) {
       <ul class="news-list">${data.points.map((p) => `<li><b>${escapeHtml(newsLine(p))}</b>${p.reason ? `<span class="muted">${escapeHtml(p.reason)}</span>` : ''}</li>`).join('')}</ul>
       ${data.more ? `<p class="muted">und ${data.more} weitere</p>` : ''}
       <button type="button" class="btn block" id="n-open">Ansehen</button>
+      <button type="button" class="btn soft block" id="n-share">Teilen</button>
       <button type="button" class="btn secondary block" id="n-close">Schließen</button>
+      <p class="error" id="n-error"></p>
     </div>`);
   sheet.addEventListener('close', () => {
     call('markSeen', { until: data.until }).catch(() => {});
   });
   sheet.querySelector('#n-close').addEventListener('click', () => sheet.close());
+  sheet.querySelector('#n-share').addEventListener('click', async (e) => {
+    sheet.querySelector('#n-error').textContent = '';
+    try {
+      await busy(e.currentTarget, 'Einen Moment …', () => shareNews(data, currentUser()));
+    } catch {
+      sheet.querySelector('#n-error').textContent = 'Teilen hat nicht geklappt.';
+    }
+  });
   sheet.querySelector('#n-open').addEventListener('click', () => {
     sheet.close();
     location.hash = `#/k/${encodeURIComponent(data.points[0].categoryId)}`;
