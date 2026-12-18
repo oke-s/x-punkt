@@ -62,11 +62,13 @@ test('activate keeps x-punkt-proofs and the current shell cache, deletes others'
   assert.deepEqual(deleted, ['x-punkt-v1']);
 });
 
-test('sw shell lists admin.js and reactions.js and invite.js and the cache is v18', () => {
+test('sw shell lists admin.js and reactions.js and invite.js, news.js, shareimage.js and the cache is v19', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'sw.js'), 'utf8');
-  assert.match(src, /const CACHE = 'x-punkt-v18'/);
+  assert.match(src, /const CACHE = 'x-punkt-v19'/);
   assert.match(src, /^\s*'admin\.js',$/m);
   assert.match(src, /^\s*'reactions\.js',$/m);
   assert.match(src, /^\s*'members\.js',$/m);
   assert.match(src, /^\s*'invite\.js',$/m);
+  assert.match(src, /^\s*'news\.js',$/m);
+  assert.match(src, /^\s*'shareimage\.js',$/m);
 });

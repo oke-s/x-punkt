@@ -6,6 +6,7 @@ import { readCache, writeCache, clearCache, loadWithCache } from './cache.js';
 import { applyPending, openFromPoint, savedPointEffect } from './optimistic.js';
 import { recipientsOf } from './members.js';
 import { inviteFromHash } from './invite.js';
+import { newsHeadline, newsLine, sumText, shouldCheck } from './news.js';
 import { createProofCache, prepareImage, base64ToBlob } from './proofs.js';
 import { reactionRow, toggleReaction, summarize, myEmoji, serialByKey } from './reactions.js';
 
@@ -60,6 +61,7 @@ function staleErrorText(err) {
 }
 
 function resetSession() {
+  lastNewsCheck = 0;
   usersCache = null;
   pendingByCat.clear();
   shown = null;
@@ -121,6 +123,58 @@ function renderLogin() {
       document.getElementById('login-error').textContent = errText(err);
     }
   });
+}
+
+// ---------- Glückwunsch-Dialog ----------
+
+let lastNewsCheck = 0;
+let newsBusy = false;
+const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Neue, für mich zählende Punkte holen – höchstens einmal pro Minute, nie über einem offenen Dialog.
+async function checkNews() {
+  if (newsBusy || !isLoggedIn() || inviteFromHash(location.hash) || document.querySelector('dialog[open]')) return;
+  const now = Date.now();
+  if (!shouldCheck(lastNewsCheck, now)) return;
+  lastNewsCheck = now;
+  newsBusy = true;
+  try {
+    const data = await call('news');
+    if (data.points.length && isLoggedIn() && !document.querySelector('dialog[open]')) showNews(data);
+  } catch {
+    // offline o. ä.: beim nächsten Check erneut
+  } finally {
+    newsBusy = false;
+  }
+}
+
+function confettiHtml() {
+  const bits = ['🎉', '✨', '🎊', '⭐'];
+  return `<div class="confetti" aria-hidden="true">${Array.from({ length: 18 }, (_, i) =>
+    `<span style="left:${(i * 37) % 100}%;animation-delay:${(i % 6) * 0.12}s">${bits[i % bits.length]}</span>`).join('')}</div>`;
+}
+
+function showNews(data) {
+  const head = newsHeadline(data.points);
+  const sheet = openSheet(`<div class="stack news">
+      ${head.tone === 'plus' && head.sum > 0 && !reduceMotion() ? confettiHtml() : ''}
+      <h2>${escapeHtml(head.title)}</h2>
+      <p class="news-sum ${head.sum < 0 ? 'neg' : 'pos'}">${escapeHtml(sumText(head.sum))}</p>
+      ${data.rank ? `<p class="muted">Du bist jetzt auf Platz ${data.rank.rank} von ${data.rank.of}.</p>` : ''}
+      <ul class="news-list">${data.points.map((p) => `<li><b>${escapeHtml(newsLine(p))}</b>${p.reason ? `<span class="muted">${escapeHtml(p.reason)}</span>` : ''}</li>`).join('')}</ul>
+      ${data.more ? `<p class="muted">und ${data.more} weitere</p>` : ''}
+      <button type="button" class="btn block" id="n-open">Ansehen</button>
+      <button type="button" class="btn secondary block" id="n-close">Schließen</button>
+    </div>`);
+  sheet.addEventListener('close', () => {
+    call('markSeen', { until: data.until }).catch(() => {});
+  });
+  sheet.querySelector('#n-close').addEventListener('click', () => sheet.close());
+  sheet.querySelector('#n-open').addEventListener('click', () => {
+    sheet.close();
+    location.hash = `#/k/${encodeURIComponent(data.points[0].categoryId)}`;
+  });
+  return sheet;
 }
 
 // ---------- Einladungs- bzw. Passwort-Link ----------
@@ -873,6 +927,7 @@ function openProofSheet(entry, categoryId) {
 
 function route() {
   setStatus('');
+  setTimeout(checkNews, 0); // nach Start, Login und Seitenwechsel (gedrosselt)
   const invite = inviteFromHash(location.hash);
   if (invite) return renderInvite(invite);
   if (!isLoggedIn()) {
@@ -906,6 +961,9 @@ window.addEventListener('xp:logout', () => {
 });
 window.addEventListener('hashchange', route);
 route();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkNews();
+});
 if (isLoggedIn()) refreshAdmin().then(() => {
   document.getElementById('admin-link').hidden = !isAdmin();
   if (location.hash === '#/admin' && isLoggedIn()) route();

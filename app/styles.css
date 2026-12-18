@@ -327,6 +327,22 @@ body:has(.fab) .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
 .react.mine { border-color: var(--accent); background: var(--accent-soft); }
 .react.mine .n { color: var(--accent-text); }
 
+/* ---------- Glückwunsch-Dialog ---------- */
+.news { position: relative; }
+.news h2 { margin-bottom: 6px; }
+.news-sum { margin: 0 4px; font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.news-sum.pos { color: var(--pos); }
+.news-sum.neg { color: var(--neg); }
+.news-list { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: var(--radius); overflow: hidden; }
+.news-list li { padding: 12px 16px; color: var(--ink); }
+.news-list li + li { border-top: 1px solid var(--line); }
+.news-list li span { display: block; font-size: .85rem; margin-top: 2px; overflow-wrap: anywhere; }
+.news .btn { margin-top: 10px; }
+.confetti { position: absolute; inset: -22px -20px auto; height: 260px; overflow: hidden; pointer-events: none; }
+.confetti span { position: absolute; top: -30px; font-size: 1.3rem; animation: confetti-fall 1.6s ease-in forwards; }
+@keyframes confetti-fall { to { transform: translateY(300px) rotate(300deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } }
+
 /* ---------- Dunkelmodus: feste Farben (am Ende, damit sie gewinnen) ---------- */
 @media (prefers-color-scheme: dark) {
   #flash { background: #3a1f22; }
